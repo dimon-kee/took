@@ -121,6 +121,11 @@ window.TookTextPanel = (() => {
       if (panel.hovered) hooks.open(panel.hovered.href);
     });
 
+    // The panel grows as text is typed into it, and must not grow off the
+    // screen: placed again whenever its size changes, against the region it
+    // was last placed beside.
+    new ResizeObserver(() => replace(panel)).observe(el);
+
     sync(panel);
     return panel;
   }
@@ -131,9 +136,15 @@ window.TookTextPanel = (() => {
     if (!visible) hideOpen(panel, 0);
   }
 
+  /** Place it again where it was last placed, for its size as it is now. */
+  function replace(panel) {
+    if (panel.placedAt) place(panel, ...panel.placedAt);
+  }
+
   /** Beside the selection: right if it fits, else left, else inside its right edge. */
   function place(panel, sel, viewW, viewH, workArea) {
     if (!panel || !sel) return;
+    panel.placedAt = [sel, viewW, viewH, workArea];
     const wa = workArea || { x: 0, y: 0, width: viewW, height: viewH };
     const w = panel.el.offsetWidth;
     const h = panel.el.offsetHeight;
