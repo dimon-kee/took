@@ -78,6 +78,15 @@ const en = {
   'ocr.timeout': 'it took too long.',
   'ocr.unreadable': 'this selection could not be read.',
   'ocr.retry': 'Try again',
+  'ocr.makeQr': 'Make a QR code of the text — of the selection, if there is one',
+  'ocr.qrTitle': 'QR code',
+  'ocr.qrOfSelection': 'The selected text — {count} characters',
+  'ocr.qrOfAll': 'All of the text — {count} characters',
+  'ocr.qrTooLong': 'Too much text for one QR code. Select part of it and try again.',
+  'ocr.qrDense': 'A dense code — if a phone cannot read it off the screen, copy or save the image.',
+  'ocr.copyImage': 'Copy image',
+  'ocr.saveImage': 'Save',
+  'ocr.backToText': 'Back to text',
 
   // recording setup card
   'rec.start': 'Start recording',
@@ -182,11 +191,13 @@ const en = {
 
   // tray notices
   'notice.shotSaved': 'Screenshot saved',
+  'notice.qrSaved': 'QR code saved',
   'notice.savedTo': '{file}\nClick to show it in its folder.',
   'notice.savedElsewhere': '{dir} could not be reached, so it went into {fallback}\nClick to show it in its folder.',
 
   // file dialogs
   'dialog.saveShot': 'Save screenshot',
+  'dialog.saveQr': 'Save QR code',
   'dialog.saveRecording': 'Save recording',
   'dialog.pickFolder': 'Choose a save location',
   'dialog.saveFailed': 'Could not save into {dir} — choose another place',
@@ -195,6 +206,7 @@ const en = {
   'dialog.gif': 'GIF animation',
   'dialog.webm': 'WebM video',
   'file.screenshot': 'Screenshot_{stamp}',
+  'file.qrCode': 'QR_{stamp}',
   'file.recording': 'Recording_{stamp}',
 
   // errors
@@ -202,6 +214,7 @@ const en = {
   'err.recordTitle': 'Recording failed',
   'err.cameraTitle': 'Camera failed to start',
   'err.saveShotTitle': 'Could not save the screenshot',
+  'err.saveQrTitle': 'Could not save the QR code',
   'err.saveRecordingTitle': 'Could not save the recording',
   'err.noScreens': 'No screen available to capture',
   'err.noSource': 'Could not find the matching screen source',
@@ -276,6 +289,15 @@ const zh = {
   'ocr.timeout': '识别时间太长，超时了。',
   'ocr.unreadable': '这块选区没能识别。',
   'ocr.retry': '重试',
+  'ocr.makeQr': '把文字生成二维码 —— 选中了就只用选中的部分',
+  'ocr.qrTitle': '二维码',
+  'ocr.qrOfSelection': '选中的文字，共 {count} 个字',
+  'ocr.qrOfAll': '全部文字，共 {count} 个字',
+  'ocr.qrTooLong': '文字太多，一个二维码装不下。先选中一部分再生成。',
+  'ocr.qrDense': '这个码比较密，手机对着屏幕扫不出来的话，可以复制或保存图片再扫。',
+  'ocr.copyImage': '复制图片',
+  'ocr.saveImage': '保存',
+  'ocr.backToText': '返回文字',
 
   'rec.start': '开始录制',
   'rec.format': '选择格式',
@@ -368,10 +390,12 @@ const zh = {
   'update.readyBody': '点这里重启并安装，不点的话下次退出 Took 时自动安装。',
 
   'notice.shotSaved': '截图已保存',
+  'notice.qrSaved': '二维码已保存',
   'notice.savedTo': '{file}\n点这里在文件夹中显示。',
   'notice.savedElsewhere': '{dir} 连不上，改存进了 {fallback}\n点这里在文件夹中显示。',
 
   'dialog.saveShot': '保存截图',
+  'dialog.saveQr': '保存二维码',
   'dialog.saveRecording': '保存录屏',
   'dialog.pickFolder': '选择保存位置',
   'dialog.saveFailed': '存不进 {dir}，换个地方保存',
@@ -380,12 +404,14 @@ const zh = {
   'dialog.gif': 'GIF 动图',
   'dialog.webm': 'WebM 视频',
   'file.screenshot': '截图_{stamp}',
+  'file.qrCode': '二维码_{stamp}',
   'file.recording': '录屏_{stamp}',
 
   'err.captureTitle': '截屏失败',
   'err.recordTitle': '录屏失败',
   'err.cameraTitle': '摄像头打开失败',
   'err.saveShotTitle': '保存截图失败',
+  'err.saveQrTitle': '保存二维码失败',
   'err.saveRecordingTitle': '保存录屏失败',
   'err.noScreens': '没有可捕获的屏幕',
   'err.noSource': '找不到对应的屏幕源',

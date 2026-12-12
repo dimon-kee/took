@@ -569,7 +569,8 @@ ipcMain.handle('overlay:copy', async (event, dataURL) => {
 });
 
 // The scrolling screenshot saves through here too.
-ipcMain.handle('overlay:save', async (event, dataURL) => {
+/** `{ kind: 'qr' }` saves a QR code from the Text panel rather than a screenshot. */
+ipcMain.handle('overlay:save', async (event, dataURL, { kind } = {}) => {
   const win = event.sender.isDestroyed() ? null : BrowserWindow.fromWebContents(event.sender);
   // Ctrl+S held down sends a save with every key repeat. Without a dialog in
   // the way, each would be another file: only the first counts, and the rest
@@ -578,7 +579,7 @@ ipcMain.handle('overlay:save', async (event, dataURL) => {
   win.__tookSaving = true;
   let saved = false;
   try {
-    saved = await saveShot(win, dataURL);
+    saved = await saveShot(win, dataURL, kind === 'qr' ? 'qr' : 'shot');
   } finally {
     win.__tookSaving = false;
   }
@@ -587,25 +588,32 @@ ipcMain.handle('overlay:save', async (event, dataURL) => {
   return true;
 });
 
+// What a saved PNG is called, asked about, announced and failed as.
+const SAVE_AS = {
+  shot: { file: 'file.screenshot', title: 'dialog.saveShot', notice: 'notice.shotSaved', failed: 'err.saveShotTitle' },
+  qr: { file: 'file.qrCode', title: 'dialog.saveQr', notice: 'notice.qrSaved', failed: 'err.saveQrTitle' },
+};
+
 /**
- * Save a screenshot the way the settings ask. Saved without a dialog, a tray
- * notice says where it went: the overlay closes the moment it has saved, so
- * nothing else is left on screen to say so.
+ * Save a screenshot — or a QR code, with `kind` 'qr' — the way the settings
+ * ask. Saved without a dialog, a tray notice says where it went: the overlay
+ * closes the moment it has saved, so nothing else is left on screen to say so.
  * @returns whether it was saved; if not, whatever asked keeps the screenshot
  */
-async function saveShot(win, dataURL) {
+async function saveShot(win, dataURL, kind = 'shot') {
+  const as = SAVE_AS[kind] || SAVE_AS.shot;
   let saved;
   try {
     saved = await saver.save(win, {
-      name: t('file.screenshot', { stamp: stamp() }),
+      name: t(as.file, { stamp: stamp() }),
       ext: 'png',
-      title: t('dialog.saveShot'),
+      title: t(as.title),
       filter: t('dialog.png'),
       source: pngFromDataURL(dataURL),
     });
   } catch (err) {
-    console.error('[took] 保存截图失败:', err);
-    await saveFailed(win, t('err.saveShotTitle'), err);
+    console.error('[took] 保存失败:', err);
+    await saveFailed(win, t(as.failed), err);
     return false;
   }
   if (!saved) return false;
@@ -616,7 +624,7 @@ async function saveShot(win, dataURL) {
     const body = saved.movedFrom
       ? t('notice.savedElsewhere', { dir: saved.movedFrom, fallback: path.dirname(saved.file) })
       : t('notice.savedTo', { file: saved.file });
-    balloon(t('notice.shotSaved'), body, () => shell.showItemInFolder(saved.file));
+    balloon(t(as.notice), body, () => shell.showItemInFolder(saved.file));
   }
   return true;
 }

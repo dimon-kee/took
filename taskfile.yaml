@@ -145,6 +145,11 @@ tasks:
     cmds:
       - cmd: npx electron tools/check-ocr-panel.js
 
+  check:qr:
+    desc: Make QR codes of links, Chinese, emoji and long text, and read each back with jsQR
+    cmds:
+      - cmd: node tools/check-qr.js
+
   check:links:
     desc: Check which parts of recognised text become links, and which never may
     cmds:
@@ -246,6 +251,7 @@ tasks:
       - task: check:ocr-process
       - task: check:ocr-panel
       - task: check:links
+      - task: check:qr
       - task: check:longshot
       - task: check:update
       - task: check:clipboard

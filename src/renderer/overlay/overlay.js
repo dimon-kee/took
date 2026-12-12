@@ -193,6 +193,10 @@
       cancel: () => window.took.cancel(),
       retry: () => runOcr(),
       findLinks: (text) => window.took.findLinks(text),
+      encodeQR: (text) => window.took.encodeQR(text),
+      // Copying or saving the code finishes the capture, as for a screenshot.
+      copyImage: (dataURL) => copyImage(dataURL),
+      saveImage: (dataURL) => window.took.save(dataURL, { kind: 'qr' }),
     });
     wireBars();
     buildToolbar();
@@ -1516,7 +1520,8 @@
     }
 
     if (S.mode === 'text') {
-      copyRecognized(false);
+      if (TextPanel.isQR(textPanel)) TextPanel.copyQR(textPanel);
+      else copyRecognized(false);
       return;
     }
 
@@ -1623,6 +1628,8 @@
   }
 
   function doSave() {
+    // In Text mode only a QR code on show has anything to save.
+    if (S.mode === 'text' && TextPanel.isQR(textPanel)) return TextPanel.saveQR(textPanel);
     if (!S.sel || S.mode !== 'capture') return;
     commitText();
     window.took.save(composite().toDataURL('image/png'));
@@ -1713,6 +1720,13 @@
       return;
     }
 
+    // A Text panel button the keyboard has reached takes Enter and Space as
+    // any button does. Only in the panel: toolbar buttons keep focus after a
+    // click, and Enter there has to stay Done.
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.textpanel button')) {
+      return;
+    }
+
     if (e.key === 'Escape') {
       e.preventDefault();
       if (S.textEdit) return cancelText();
@@ -1744,13 +1758,20 @@
     if (mod && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault();
       // Text that was read: what is selected in the panel, or all of it.
-      if (S.mode === 'text' && S.phase === 'ready') return copyRecognized(true);
+      if (S.mode === 'text' && S.phase === 'ready') {
+        return TextPanel.isQR(textPanel) ? TextPanel.copyQR(textPanel) : copyRecognized(true);
+      }
       return S.phase === 'ready' ? doConfirm() : copyColor();
     }
 
     if (mod && (e.key === 'a' || e.key === 'A')) {
       e.preventDefault();
-      if (S.mode === 'text' && TextPanel.hasText(textPanel)) return TextPanel.selectAll(textPanel);
+      if (S.mode === 'text' && TextPanel.hasText(textPanel)) {
+        // Over a QR code there is no text to select — and taking the whole
+        // screen instead would throw the code away for a new reading.
+        if (!TextPanel.isQR(textPanel)) TextPanel.selectAll(textPanel);
+        return;
+      }
       S.sel = { x: 0, y: 0, w: S.viewW, h: S.viewH };
       return enterReady();
     }
@@ -1765,7 +1786,9 @@
     const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       e.key
     ];
-    if (nudge && S.phase === 'ready') {
+    // Over a QR code a nudge would read the region again and throw the code
+    // away, with any corrections made to its text.
+    if (nudge && S.phase === 'ready' && !(S.mode === 'text' && TextPanel.isQR(textPanel))) {
       e.preventDefault();
       const [dx, dy] = nudge;
       if (e.shiftKey) {
@@ -1803,6 +1826,6 @@
     sel: S.sel,
     long: longShot ? LongShot.state(longShot) : null,
     longStats: longShot ? LongShot.stats(longShot) : null,
-    ocr: textPanel ? { state: textPanel.state, text: TextPanel.text(textPanel) } : null,
+    ocr: textPanel ? { state: textPanel.state, view: textPanel.view, text: TextPanel.text(textPanel) } : null,
   });
 })();
