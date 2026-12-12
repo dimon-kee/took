@@ -136,6 +136,10 @@ window.TookTextPanel = (() => {
     if (!visible) hideOpen(panel, 0);
   }
 
+  function shown(panel) {
+    return Boolean(panel) && !panel.el.classList.contains('hidden');
+  }
+
   /** Place it again where it was last placed, for its size as it is now. */
   function replace(panel) {
     if (panel.placedAt) place(panel, ...panel.placedAt);
@@ -179,8 +183,9 @@ window.TookTextPanel = (() => {
     sync(panel);
   }
 
+  /** Text on show. A reading from before a step back is not: the panel is gone. */
   function hasText(panel) {
-    return Boolean(panel) && panel.state === 'result';
+    return shown(panel) && panel.state === 'result';
   }
 
   /** The text as it stands, edits included. */
