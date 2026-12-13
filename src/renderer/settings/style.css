@@ -140,6 +140,68 @@ h2 {
   transform: rotate(45deg);
 }
 
+/* The one mode left that opens a capture cannot be unticked. */
+.check:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.check input:disabled + i {
+  opacity: 0.55;
+}
+
+/* --- modes: which the mode bar offers, in what order ---------------------- */
+
+.mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 300px;
+  list-style: none;
+}
+
+.mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mode-moves {
+  display: flex;
+  gap: 2px;
+}
+
+.mode-moves button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+}
+
+.mode-moves button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.mode-moves button:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/* A hotkey whose mode is switched off: kept, but doing nothing for now. */
+.row.off {
+  opacity: 0.45;
+}
+
 /* --- radio choices: language, how to save --------------------------------- */
 
 .radio {

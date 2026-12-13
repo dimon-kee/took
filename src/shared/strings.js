@@ -136,6 +136,13 @@ const en = {
   'settings.language': 'Language',
   'settings.startup': 'Startup',
   'settings.autoLaunch': 'Start with Windows',
+  'settings.modes': 'Modes',
+  'settings.modesHint':
+    'Which modes the mode bar offers, and in what order. A mode switched off loses its hotkey and tray entry too. One of Capture, Record and Text has to stay on: Scrolling cannot be opened on its own.',
+  'settings.moveUp': 'Move up',
+  'settings.moveDown': 'Move down',
+  'settings.keepOne': 'One of Capture, Record and Text has to stay on',
+  'settings.modeOffHotkey': 'Its mode is switched off above, so this hotkey does nothing for now',
   'settings.hotkeys': 'Hotkeys',
   'settings.hotkeysHint':
     'Click a field and press the combination you want. At least one modifier is required.',
@@ -327,6 +334,13 @@ const zh = {
   'settings.language': '语言',
   'settings.startup': '启动',
   'settings.autoLaunch': '开机自启',
+  'settings.modes': '模式',
+  'settings.modesHint':
+    '模式条上显示哪些模式、按什么顺序。关掉的模式，它的快捷键和托盘菜单项也一起去掉。截图、录屏、文字至少要留一个：长截图没法单独打开。',
+  'settings.moveUp': '上移',
+  'settings.moveDown': '下移',
+  'settings.keepOne': '截图、录屏、文字至少要留一个',
+  'settings.modeOffHotkey': '上面关掉了这个模式，这个快捷键暂时不起作用',
   'settings.hotkeys': '快捷键',
   'settings.hotkeysHint': '点一下输入框，直接按下想要的组合。需要至少一个修饰键。',
   'settings.capture': '截图',

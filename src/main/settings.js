@@ -13,8 +13,12 @@ const { app } = require('electron');
  */
 
 const { normalize: normalizeLanguage, DEFAULT_LANGUAGE } = require('../shared/i18n');
+const { MODES, OPENERS } = require('./modes');
 
 const DEFAULTS = {
+  // Which modes the mode bar offers, and in what order. A mode switched off is
+  // gone everywhere: from the bar, the hotkeys and the tray.
+  modes: MODES.map((id) => ({ id, on: true })),
   language: DEFAULT_LANGUAGE,
   shortcuts: {
     capture: 'CommandOrControl+Shift+S',
@@ -49,6 +53,7 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
     cache = {
+      modes: cleanModes(raw.modes) || structuredClone(DEFAULTS.modes),
       language: normalizeLanguage(raw.language),
       shortcuts: { ...DEFAULTS.shortcuts, ...(raw.shortcuts || {}) },
       saveDir: nonEmpty(raw.saveDir),
@@ -71,6 +76,37 @@ function nonEmpty(value) {
   return typeof value === 'string' && value ? value : null;
 }
 
+/**
+ * Modes as the mode bar takes them: every known mode once, in the order given,
+ * each on or off. Anything unknown or malformed is dropped; a mode the list
+ * leaves out — one added in an update, say — goes at the end, on.
+ * @returns the list, or null when it would leave nothing to open a capture
+ *          with: no mode on but Scrolling, which has no hotkey of its own
+ */
+function cleanModes(list) {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  const modes = [];
+  for (const mode of list) {
+    if (!mode || typeof mode !== 'object' || !MODES.includes(mode.id) || seen.has(mode.id)) continue;
+    // Neither on nor off — a hand-edited "false", say — is malformed too.
+    if (typeof mode.on !== 'boolean') continue;
+    seen.add(mode.id);
+    modes.push({ id: mode.id, on: mode.on });
+  }
+  MODES.forEach((id) => {
+    if (!seen.has(id)) modes.push({ id, on: true });
+  });
+  return modes.some((m) => m.on && OPENERS.includes(m.id)) ? modes : null;
+}
+
+/** The modes switched on, in the order the mode bar shows them. */
+function enabledModes() {
+  return load()
+    .modes.filter((m) => m.on)
+    .map((m) => m.id);
+}
+
 /** The preferences, as the settings window shows them. */
 function get() {
   const { lastSaveDir, ...prefs } = load();
@@ -80,6 +116,11 @@ function get() {
 function set(patch) {
   const next = load();
 
+  if ('modes' in patch) {
+    // Leaving nothing that opens a capture is refused.
+    const modes = cleanModes(patch.modes);
+    if (modes) next.modes = modes;
+  }
   if (patch.language) next.language = normalizeLanguage(patch.language);
   if (patch.shortcuts) Object.assign(next.shortcuts, patch.shortcuts);
   if ('saveDir' in patch) {
@@ -202,8 +243,12 @@ function firstLaunch() {
 
 module.exports = {
   DEFAULTS,
+  MODES,
+  OPENERS,
   get,
   set,
+  cleanModes,
+  enabledModes,
   saveDir,
   defaultSaveDir,
   dialogDir,
