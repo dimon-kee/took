@@ -350,6 +350,23 @@ async function settingsWindow() {
   await settle();
   check('改的快捷键被占：还是原来那句，沿用旧的', (await status()) === tr('settings.conflict', { names: tr('settings.record') }), await status());
 
+  console.log('\n键盘');
+  // The tick boxes are drawn by CSS; the real box underneath still has to be
+  // there for Tab to reach and Space to tick.
+  const focused = await page(`(() => {
+    const box = document.querySelector('#mode-list [data-mode="long"] input');
+    box.focus();
+    return document.activeElement === box;
+  })()`);
+  check('Tab 够得着模式的勾选框', focused);
+  before = saves.length;
+  win.webContents.focus();
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+  win.webContents.sendInputEvent({ type: 'char', keyCode: ' ' });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+  await settle();
+  check('按空格：长截图关掉并保存', saves.length === before + 1 && saved().includes('long-off'), JSON.stringify(saved()));
+
   win.destroy();
 }
 
