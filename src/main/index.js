@@ -28,6 +28,7 @@ const clips = require('./clips');
 const mp4 = require('./mp4');
 const settings = require('./settings');
 const { cleanRecOptions, webcamStays } = require('./overlaysync');
+const { trayModes, openingMode, shortcutPlan, registerShortcuts, TRAY_SHORTCUTS } = require('./modes');
 const { createSaver } = require('./saving');
 const { createOcr } = require('./ocr');
 const { safeHref } = require('../shared/links');
@@ -76,6 +77,14 @@ const SHORTCUT_ACTIONS = {
   ocr: () => startTextCapture(),
 };
 
+// A mode's tray entry. A mode switched off in the settings takes its hotkey
+// and its tray entry with it — see modes.js.
+const TRAY_MODES = {
+  capture: { label: 'tray.capture', start: () => startCapture() },
+  record: { label: 'tray.record', start: () => startRecordSelection() },
+  text: { label: 'tray.ocr', start: () => startTextCapture() },
+};
+
 // Text recognition, in a process of its own that comes and goes with use.
 // The models sit unpacked beside app.asar: onnxruntime opens them itself, and
 // cannot see inside the archive.
@@ -117,6 +126,8 @@ let capturing = false;
  */
 let overlayMode = 'capture';
 const OVERLAY_MODES = new Set(['capture', 'long', 'record', 'text']);
+/** The modes this session's mode bar offers, in order — fixed when it opens. */
+let overlayModes = [...OVERLAY_MODES];
 /**
  * The 录屏 card's options as last changed on any display, or null while they
  * are still the defaults. One choice for every display, like the mode.
@@ -236,11 +247,15 @@ function quit() {
 function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
 
+  // The modes switched on, in the order the mode bar shows them.
+  const modes = trayModes(settings.enabledModes()).map((mode) => ({
+    label: `${t(TRAY_MODES[mode].label)}  ${prettyKey(shortcutFor(TRAY_SHORTCUTS[mode]))}`,
+    click: TRAY_MODES[mode].start,
+  }));
+
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: `${t('tray.capture')}  ${prettyKey(shortcutFor('capture'))}`, click: () => startCapture() },
-      { label: `${t('tray.record')}  ${prettyKey(shortcutFor('record'))}`, click: () => startRecordSelection() },
-      { label: `${t('tray.ocr')}  ${prettyKey(shortcutFor('ocr'))}`, click: () => startTextCapture() },
+      ...modes,
       { type: 'separator' },
       { label: t('tray.settings'), click: () => openSettings() },
       { label: t('tray.quit'), click: () => quit() },
@@ -260,33 +275,16 @@ function shortcutFor(action) {
 }
 
 /**
- * (Re)register the global hotkeys.
+ * (Re)register the global hotkeys: those of the modes switched on. A mode
+ * switched off keeps its hotkey in the settings, unregistered.
+ * @param touched  the hotkeys a save just set or brought back; see shortcutPlan
  * @returns the actions whose accelerator was refused — almost always because
  *          another program already owns that combination.
  */
-function applyShortcuts() {
+function applyShortcuts(touched = []) {
   globalShortcut.unregisterAll();
-
-  const configured = settings.get().shortcuts;
-  const conflicts = [];
-
-  Object.entries(SHORTCUT_ACTIONS).forEach(([action, handler]) => {
-    const accelerator = configured[action];
-    let ok = false;
-    try {
-      ok = globalShortcut.register(accelerator, handler);
-    } catch (err) {
-      // A malformed accelerator throws instead of returning false.
-      console.warn(`[took] 快捷键 ${accelerator} 无效:`, err.message);
-    }
-
-    if (!ok) {
-      conflicts.push(action);
-      console.warn(`[took] 无法注册快捷键 ${accelerator}，可能被其他程序占用`);
-    }
-  });
-
-  return conflicts;
+  const plan = shortcutPlan(settings.enabledModes(), touched);
+  return registerShortcuts(globalShortcut, plan, settings.get().shortcuts, SHORTCUT_ACTIONS);
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +313,9 @@ function startTextCapture() {
 function openOverlays(mode) {
   if (capturing || overlayWins.length) return;
   capturing = true;
-  overlayMode = mode;
+  // The modes switched on, in the user's order: what the mode bar offers.
+  overlayModes = settings.enabledModes();
+  overlayMode = openingMode(overlayModes, mode);
   overlayRec = null;
 
   try {
@@ -346,7 +346,14 @@ function openOverlays(mode) {
       win.__tookRevealed = false;
 
       const init = () => {
-        win.webContents.send('overlay:init', { mode: overlayMode, rec: overlayRec, shot, cursor, isPrimary });
+        win.webContents.send('overlay:init', {
+          mode: overlayMode,
+          modes: overlayModes,
+          rec: overlayRec,
+          shot,
+          cursor,
+          isPrimary,
+        });
         // Safety net: if the renderer never reports back, show it anyway
         // rather than leaving an invisible fullscreen window swallowing input.
         setTimeout(() => revealOverlay(win), 1500);
@@ -526,7 +533,7 @@ ipcMain.on('overlay:release', () => {
  * the pointer can carry 录屏 or 文字 across to another screen.
  */
 ipcMain.on('overlay:mode', (event, mode) => {
-  if (!OVERLAY_MODES.has(mode)) return;
+  if (!OVERLAY_MODES.has(mode) || !overlayModes.includes(mode)) return;
   overlayMode = mode;
   overlayWins.forEach((win) => {
     if (!win.isDestroyed() && win.webContents.id !== event.sender.id) {
@@ -1010,6 +1017,13 @@ ipcMain.handle('settings:save', (event, next) => {
   const previous = settings.get();
   const effective = () => ({ settings: settings.get(), autoLaunch: autoLaunch.enabled() });
 
+  // The window never offers a list of modes that leaves nothing to open a
+  // capture with. Should one arrive anyway, the save is refused whole, so the
+  // window shows the list kept instead of the one it sent.
+  if ('modes' in next && !settings.cleanModes(next.modes)) {
+    return { ok: false, message: t('settings.keepOne'), ...effective() };
+  }
+
   // The window sends every setting each time. Only a folder that changed is
   // checked: one that has gone offline since must not block every other change.
   if (next.saveDir && next.saveDir !== previous.saveDir) {
@@ -1017,13 +1031,10 @@ ipcMain.handle('settings:save', (event, next) => {
     if (!check.ok) return { ok: false, message: t('settings.dirNotWritable', { message: check.message }), ...effective() };
   }
 
-  settings.set(next);
-  const conflicts = settings.refusedShortcuts(applyShortcuts(), previous, settings.get());
-
+  // A hotkey this save sets or brings back has to work from now on; should one
+  // not, the save is undone whole.
+  const conflicts = settings.setChecked(next, applyShortcuts);
   if (conflicts.length) {
-    // Never leave the user with hotkeys that no longer fire.
-    settings.set(previous);
-    applyShortcuts();
     refreshTrayMenu();
     return { ok: false, conflicts, ...effective() };
   }

@@ -88,6 +88,11 @@ tasks:
     cmds:
       - cmd: npx electron tools/check-settings.js
 
+  check:modes:
+    desc: Switch modes off and reorder them in the settings window, check the rules main picks hotkeys, tray entries and the opening mode by, and what each overlay's mode bar and toolbar offer
+    cmds:
+      - cmd: npx electron tools/check-modes.js
+
   check:i18n:
     desc: Both languages define the same keys, every key is used, no hardcoded Chinese is left
     cmds:
@@ -242,6 +247,7 @@ tasks:
       - task: check:i18n
       - task: check:scripts
       - task: check:settings
+      - task: check:modes
       - task: check:clicks
       - task: check:displays
       - task: check:magnifier

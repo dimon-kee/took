@@ -17,9 +17,30 @@ const T = (key, vars) => window.i18n.t(key, vars);
     updateAction: document.getElementById('btn-update-action'),
     autoUpdate: document.getElementById('auto-update'),
     status: document.getElementById('status'),
+    modeList: document.getElementById('mode-list'),
   };
 
   const LABELS = { capture: 'settings.capture', record: 'settings.record', ocr: 'settings.ocr' };
+
+  // Each mode by the name the mode bar gives it.
+  const MODE_NAMES = {
+    capture: 'overlay.modeCapture',
+    long: 'overlay.modeLong',
+    record: 'overlay.modeRecord',
+    text: 'overlay.modeText',
+  };
+  // The modes with a hotkey of their own — OPENERS in src/main/modes.js; main
+  // refuses a save that leaves none on. One has to stay on: Scrolling alone
+  // could not be opened at all.
+  const OPENERS = ['capture', 'record', 'text'];
+  // Which mode each hotkey row opens — SHORTCUT_MODES there.
+  const HOTKEY_MODES = { capture: 'capture', record: 'record', ocr: 'text' };
+
+  const ARROW = (d) =>
+    `<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" ` +
+    `stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  const ARROW_UP = ARROW('M2.5 7.5 L6 4 L9.5 7.5');
+  const ARROW_DOWN = ARROW('M2.5 4.5 L6 8 L9.5 4.5');
 
   let current = null; // the settings as shown
   let defaults = null;
@@ -70,6 +91,86 @@ const T = (key, vars) => window.i18n.t(key, vars);
 
     els.autoLaunch.checked = current.autoLaunch;
     els.autoUpdate.checked = current.autoUpdate;
+    renderModes();
+  }
+
+  // -------------------------------------------------------------------------
+  // modes
+  // -------------------------------------------------------------------------
+
+  /** A row per mode: its tick, and buttons to move it along the bar. */
+  function buildModes() {
+    current.modes.forEach(({ id }) => {
+      const row = document.createElement('li');
+      row.className = 'mode-row';
+      row.dataset.mode = id;
+      row.innerHTML = `
+        <label class="check">
+          <input type="checkbox" />
+          <i></i>
+          <span>${T(MODE_NAMES[id])}</span>
+        </label>
+        <div class="mode-moves">
+          <button class="move-up" type="button" title="${T('settings.moveUp')}">${ARROW_UP}</button>
+          <button class="move-down" type="button" title="${T('settings.moveDown')}">${ARROW_DOWN}</button>
+        </div>`;
+      row.querySelector('input').addEventListener('change', (e) => change(() => switchMode(id, e.target.checked)));
+      row.querySelector('.move-up').addEventListener('click', () => change(() => moveMode(id, -1)));
+      row.querySelector('.move-down').addEventListener('click', () => change(() => moveMode(id, 1)));
+      els.modeList.appendChild(row);
+    });
+  }
+
+  function switchMode(id, on) {
+    const next = current.modes.map((m) => (m.id === id ? { ...m, on } : m));
+    // Its box is disabled, but a change must never leave nothing to open a
+    // capture with; render() puts the tick back.
+    if (next.some((m) => m.on && OPENERS.includes(m.id))) current.modes = next;
+  }
+
+  function moveMode(id, step) {
+    const modes = [...current.modes];
+    const from = modes.findIndex((m) => m.id === id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= modes.length) return;
+    [modes[from], modes[to]] = [modes[to], modes[from]];
+    current.modes = modes;
+  }
+
+  function renderModes() {
+    // Moving a row takes the focus off the button that moved it; it goes back.
+    const focused = els.modeList.contains(document.activeElement) ? document.activeElement : null;
+    const openersOn = current.modes.filter((m) => m.on && OPENERS.includes(m.id));
+
+    current.modes.forEach((mode, i) => {
+      const row = els.modeList.querySelector(`[data-mode="${mode.id}"]`);
+      if (!row) return;
+      if (els.modeList.children[i] !== row) els.modeList.insertBefore(row, els.modeList.children[i]);
+
+      const box = row.querySelector('input');
+      const locked = mode.on && openersOn.length === 1 && openersOn[0].id === mode.id;
+      box.checked = mode.on;
+      box.disabled = locked;
+      row.querySelector('.check').title = locked ? T('settings.keepOne') : '';
+      row.querySelector('.move-up').disabled = i === 0;
+      row.querySelector('.move-down').disabled = i === current.modes.length - 1;
+    });
+    if (focused) {
+      // The arrow that just took its row to the top or the bottom is disabled
+      // now, and would drop the focus; the row's other arrow takes it instead.
+      const next = focused.disabled
+        ? focused.closest('.mode-row').querySelector('.mode-moves button:not(:disabled)')
+        : focused;
+      if (next) next.focus();
+    }
+
+    // A hotkey whose mode is off is kept, and does nothing until it is back on.
+    document.querySelectorAll('.hotkey').forEach((btn) => {
+      const on = current.modes.some((m) => m.id === HOTKEY_MODES[btn.dataset.key] && m.on);
+      const row = btn.closest('.row');
+      row.classList.toggle('off', !on);
+      row.title = on ? '' : T('settings.modeOffHotkey');
+    });
   }
 
   /**
@@ -121,6 +222,7 @@ const T = (key, vars) => window.i18n.t(key, vars);
 
   function wire() {
     buildLanguages();
+    buildModes();
 
     els.autoLaunch.addEventListener('change', () => change(() => (current.autoLaunch = els.autoLaunch.checked)));
     els.autoUpdate.addEventListener('change', () => change(() => (current.autoUpdate = els.autoUpdate.checked)));
@@ -139,7 +241,7 @@ const T = (key, vars) => window.i18n.t(key, vars);
     document.querySelectorAll('[data-reset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         stopListening();
-        change(() => (current.shortcuts[btn.dataset.reset] = defaults.shortcuts[btn.dataset.reset]));
+        setHotkey(btn.dataset.reset, defaults.shortcuts[btn.dataset.reset]);
       });
     });
 
@@ -193,6 +295,21 @@ const T = (key, vars) => window.i18n.t(key, vars);
 
     const key = listening.dataset.key;
     stopListening();
+    setHotkey(key, accelerator);
+  }
+
+  /**
+   * Give a hotkey a new combination — unless another of them has it already:
+   * of two on one combination only one could ever fire. That holds for a
+   * switched-off mode's hotkey too, which counts again once the mode is on.
+   */
+  function setHotkey(key, accelerator) {
+    const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+    const owner = Object.keys(current.shortcuts).find((other) => other !== key && same(current.shortcuts[other], accelerator));
+    if (owner) {
+      showError(T('settings.sameHotkey', { name: T(LABELS[owner] || owner) }));
+      return;
+    }
     change(() => (current.shortcuts[key] = accelerator));
   }
 
@@ -298,8 +415,17 @@ const T = (key, vars) => window.i18n.t(key, vars);
     current = { ...result.settings, autoLaunch: result.autoLaunch };
     render();
     if (result.conflicts && result.conflicts.length) {
-      const names = result.conflicts.map((k) => T(LABELS[k] || k)).join(T('settings.listSeparator'));
-      showError(T('settings.conflict', { names }));
+      // A hotkey that would not register: a new combination is dropped for the
+      // old one; a mode switched back on stays off until its hotkey is changed.
+      const list = (names) => names.join(T('settings.listSeparator'));
+      const changed = result.conflicts.filter((k) => payload.shortcuts[k] !== result.settings.shortcuts[k]);
+      const reopened = result.conflicts.filter((k) => !changed.includes(k));
+      const messages = [];
+      if (changed.length) messages.push(T('settings.conflict', { names: list(changed.map((k) => T(LABELS[k] || k))) }));
+      if (reopened.length) {
+        messages.push(T('settings.modeHotkeyTaken', { modes: list(reopened.map((k) => T(MODE_NAMES[HOTKEY_MODES[k]] || k))) }));
+      }
+      showError(messages.join(' '));
       return;
     }
     showError(result.message || T('settings.saveFailed'));

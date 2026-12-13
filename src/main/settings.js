@@ -13,8 +13,12 @@ const { app } = require('electron');
  */
 
 const { normalize: normalizeLanguage, DEFAULT_LANGUAGE } = require('../shared/i18n');
+const { MODES, OPENERS, activeShortcuts } = require('./modes');
 
 const DEFAULTS = {
+  // Which modes the mode bar offers, and in what order. A mode switched off is
+  // gone everywhere: from the bar, the hotkeys and the tray.
+  modes: MODES.map((id) => ({ id, on: true })),
   language: DEFAULT_LANGUAGE,
   shortcuts: {
     capture: 'CommandOrControl+Shift+S',
@@ -49,6 +53,7 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
     cache = {
+      modes: cleanModes(raw.modes) || structuredClone(DEFAULTS.modes),
       language: normalizeLanguage(raw.language),
       shortcuts: { ...DEFAULTS.shortcuts, ...(raw.shortcuts || {}) },
       saveDir: nonEmpty(raw.saveDir),
@@ -71,6 +76,37 @@ function nonEmpty(value) {
   return typeof value === 'string' && value ? value : null;
 }
 
+/**
+ * Modes as the mode bar takes them: every known mode once, in the order given,
+ * each on or off. Anything unknown or malformed is dropped; a mode the list
+ * leaves out — one added in an update, say — goes at the end, on.
+ * @returns the list, or null when it would leave nothing to open a capture
+ *          with: no mode on but Scrolling, which has no hotkey of its own
+ */
+function cleanModes(list) {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  const modes = [];
+  for (const mode of list) {
+    if (!mode || typeof mode !== 'object' || !MODES.includes(mode.id) || seen.has(mode.id)) continue;
+    // Neither on nor off — a hand-edited "false", say — is malformed too.
+    if (typeof mode.on !== 'boolean') continue;
+    seen.add(mode.id);
+    modes.push({ id: mode.id, on: mode.on });
+  }
+  MODES.forEach((id) => {
+    if (!seen.has(id)) modes.push({ id, on: true });
+  });
+  return modes.some((m) => m.on && OPENERS.includes(m.id)) ? modes : null;
+}
+
+/** The modes switched on, in the order the mode bar shows them. */
+function enabledModes() {
+  return load()
+    .modes.filter((m) => m.on)
+    .map((m) => m.id);
+}
+
 /** The preferences, as the settings window shows them. */
 function get() {
   const { lastSaveDir, ...prefs } = load();
@@ -80,6 +116,11 @@ function get() {
 function set(patch) {
   const next = load();
 
+  if ('modes' in patch) {
+    // Leaving nothing that opens a capture is refused.
+    const modes = cleanModes(patch.modes);
+    if (modes) next.modes = modes;
+  }
   if (patch.language) next.language = normalizeLanguage(patch.language);
   if (patch.shortcuts) Object.assign(next.shortcuts, patch.shortcuts);
   if ('saveDir' in patch) {
@@ -159,13 +200,51 @@ function dialogDir() {
 }
 
 /**
+ * The hotkeys a save touches: those it gives a new combination, and those it
+ * brings back by switching their mode on — a hotkey whose mode was off was
+ * never registered, so nothing says it still works. Switching a mode off, or
+ * reordering, touches none.
+ */
+function touchedShortcuts(before, after) {
+  // A settings object without modes has them all on, as a file without them does.
+  const switchedOn = (prefs) => (prefs.modes || DEFAULTS.modes).filter((m) => m.on).map((m) => m.id);
+  const was = activeShortcuts(switchedOn(before));
+  const now = activeShortcuts(switchedOn(after));
+  return Object.keys(after.shortcuts).filter(
+    (action) => before.shortcuts[action] !== after.shortcuts[action] || (now.includes(action) && !was.includes(action))
+  );
+}
+
+/**
  * Of the hotkeys that would not register, the ones a save has to be refused
- * over: those it changed. One that was already unavailable before — taken by
+ * over: those it touched. One that was already unavailable before — taken by
  * another program in the meantime — must not stop every other setting from
  * saving.
  */
 function refusedShortcuts(conflicts, before, after) {
-  return conflicts.filter((action) => before.shortcuts[action] !== after.shortcuts[action]);
+  const touched = touchedShortcuts(before, after);
+  return conflicts.filter((action) => touched.includes(action));
+}
+
+/**
+ * Take a change from the settings window, keeping every hotkey it touches
+ * working: should one of them not register, the change is undone whole.
+ * @param register  (re)registers the hotkeys as the settings now stand, given
+ *                  the ones the change touched, and returns those that did not
+ *                  register — main's applyShortcuts
+ * @returns the hotkeys the change was refused over; none when it stands
+ */
+function setChecked(patch, register) {
+  const before = get();
+  set(patch);
+  const after = get();
+  const refused = refusedShortcuts(register(touchedShortcuts(before, after)), before, after);
+  if (refused.length) {
+    // Never leave the user with hotkeys that no longer fire.
+    set(before);
+    register([]);
+  }
+  return refused;
 }
 
 /** Can we actually write there? Used to validate before accepting a new path. */
@@ -202,14 +281,20 @@ function firstLaunch() {
 
 module.exports = {
   DEFAULTS,
+  MODES,
+  OPENERS,
   get,
   set,
+  cleanModes,
+  enabledModes,
   saveDir,
   defaultSaveDir,
   dialogDir,
   rememberSaveDir,
   checkWritable,
+  touchedShortcuts,
   refusedShortcuts,
+  setChecked,
   file,
   firstLaunch,
 };

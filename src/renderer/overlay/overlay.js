@@ -61,6 +61,8 @@
 
   const S = {
     mode: 'capture',
+    // The modes switched on in the settings, in the order the bar shows them.
+    modes: ['capture', 'long', 'record', 'text'],
     shot: null,
     ratio: 1,
     viewW: 0,
@@ -152,7 +154,9 @@
   });
 
   window.took.onInit(async (payload) => {
+    if (Array.isArray(payload.modes) && payload.modes.length) S.modes = payload.modes;
     S.mode = payload.mode;
+    applyModes();
     // 录屏 options already changed on another display while this one loaded.
     // Taken before the await below, so a newer change arriving meanwhile
     // (overlay:rec) is not overwritten by this older one.
@@ -264,7 +268,7 @@
   // no selection, so there is nothing to read or film, and the webcam is the
   // other display's to show or hide.
   window.took.onMode((mode) => {
-    if (mode === S.mode) return;
+    if (mode === S.mode || !S.modes.includes(mode)) return;
     S.mode = mode;
     // Still setting up: init draws everything from S.mode once it is done.
     if (!S.ready) return;
@@ -714,9 +718,25 @@
     }
   }
 
-  /** Visible while picking a region; a chosen tool means we are past that. */
+  /** Offer only the modes switched on in the settings, in the user's order. */
+  function applyModes() {
+    const buttons = [...els.modebar.querySelectorAll('.mode')];
+    buttons.forEach((btn) => btn.classList.toggle('hidden', !S.modes.includes(btn.dataset.mode)));
+    S.modes.forEach((mode) => {
+      const btn = buttons.find((b) => b.dataset.mode === mode);
+      if (btn) els.modebar.appendChild(btn);
+    });
+  }
+
+  /**
+   * Visible while picking a region; a chosen tool means we are past that. With
+   * a single mode switched on there is nothing to choose between.
+   */
   function syncModeBar() {
-    els.modebar.classList.toggle('hidden', !S.active || Boolean(S.tool) || S.phase === 'long');
+    els.modebar.classList.toggle(
+      'hidden',
+      !S.active || Boolean(S.tool) || S.phase === 'long' || S.modes.length < 2
+    );
     els.modebar.querySelectorAll('.mode').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === S.mode);
     });
@@ -761,6 +781,8 @@
     els.toolbar.innerHTML = '<div class="grip"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
 
     TOOLBAR.forEach((item) => {
+      // Extract text switches to Text mode; with Text switched off, it goes too.
+      if (item.id === 'ocr' && !S.modes.includes('text')) return;
       if (item.sep) {
         const sep = document.createElement('div');
         sep.className = 'tool-sep';
@@ -1820,6 +1842,7 @@
   window.__tookDebug = () => ({
     ready: S.ready,
     mode: S.mode,
+    modes: S.modes,
     phase: S.phase,
     tool: S.tool,
     shapes: S.shapes.length,

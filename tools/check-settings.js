@@ -37,6 +37,7 @@ app.whenReady().then(async () => {
     run();
     await saving();
     unreadableFile();
+    modes();
   } catch (err) {
     check('没有抛异常', false, err.stack || err.message);
   } finally {
@@ -123,6 +124,26 @@ function run() {
   check(
     '这次改的快捷键被占用，这次保存要拒绝',
     JSON.stringify(settings.refusedShortcuts(['ocr'], before, newOcrKey)) === '["ocr"]'
+  );
+
+  // A mode switched off keeps its hotkey unregistered. Switching it back on
+  // makes that hotkey count again, so it has to work from then on, as a new
+  // one would.
+  const allOn = ['capture', 'long', 'record', 'text'].map((id) => ({ id, on: true }));
+  const textOff = allOn.map((m) => (m.id === 'text' ? { ...m, on: false } : m));
+  const as = (prefs, modes) => ({ shortcuts: { ...prefs.shortcuts }, modes });
+  check(
+    '模式重新打开时它的快捷键被占用，这次保存要拒绝',
+    JSON.stringify(settings.refusedShortcuts(['ocr'], as(before, textOff), as(before, allOn))) === '["ocr"]'
+  );
+  check(
+    '模式关着时改的快捷键试不通，也要拒绝',
+    JSON.stringify(settings.refusedShortcuts(['ocr'], as(before, textOff), as(newOcrKey, textOff))) === '["ocr"]'
+  );
+  check(
+    '关掉模式、调顺序，都不算动了快捷键',
+    JSON.stringify(settings.touchedShortcuts(as(before, allOn), as(before, textOff))) === '[]' &&
+      JSON.stringify(settings.touchedShortcuts(as(before, allOn), as(before, [...allOn].reverse()))) === '[]'
   );
 
   console.log('\n保存方式');
@@ -303,6 +324,112 @@ function unreadableFile() {
   check('这次运行里照样记得', fresh.dialogDir() === SCRATCH, fresh.dialogDir());
   fresh.set({ autoUpdate: false });
   check('在设置里改了东西才重写', JSON.parse(fs.readFileSync(settings.file(), 'utf8')).autoUpdate === false);
+}
+
+/** Which modes the mode bar offers, and in what order. */
+function modes() {
+  console.log('\n模式');
+  const fresh = () => {
+    const id = require.resolve('../src/main/settings');
+    delete require.cache[id];
+    return require(id);
+  };
+  const order = (list) => list.map((m) => `${m.id}${m.on ? '' : '-off'}`).join(' ');
+
+  fs.rmSync(settings.file(), { force: true });
+  let s = fresh();
+  check('默认四个都开，按截图、长截图、录屏、文字排', order(s.get().modes) === 'capture long record text', order(s.get().modes));
+  check('开着的按顺序列出来', JSON.stringify(s.enabledModes()) === '["capture","long","record","text"]');
+
+  // A settings.json from before there were modes: all of them, as before.
+  fs.writeFileSync(settings.file(), JSON.stringify({ language: 'zh' }), 'utf8');
+  s = fresh();
+  check('以前的设置文件没有这一项：四个都开', order(s.get().modes) === 'capture long record text', order(s.get().modes));
+
+  s.set({
+    modes: [
+      { id: 'text', on: true },
+      { id: 'capture', on: false },
+      { id: 'record', on: true },
+      { id: 'long', on: true },
+    ],
+  });
+  check('改了顺序和开关，写盘', order(JSON.parse(fs.readFileSync(settings.file(), 'utf8')).modes) === 'text capture-off record long');
+  check('开着的照新顺序列出来，关掉的不在里面', JSON.stringify(s.enabledModes()) === '["text","record","long"]', JSON.stringify(s.enabledModes()));
+  s.set({ language: 'en' });
+  check('改别的设置不动模式', order(s.get().modes) === 'text capture-off record long');
+
+  s.set({ modes: ['capture', 'long', 'record', 'text'].map((id) => ({ id, on: false })) });
+  check('全关掉不接受，保持原样', order(s.get().modes) === 'text capture-off record long', order(s.get().modes));
+
+  // Scrolling has no hotkey or tray entry of its own: alone, nothing could
+  // open a capture at all.
+  s.set({ modes: ['capture', 'long', 'record', 'text'].map((id) => ({ id, on: id === 'long' })) });
+  check('只留长截图不接受：没有别的办法打开截图', order(s.get().modes) === 'text capture-off record long', order(s.get().modes));
+
+  s.set({
+    modes: [
+      { id: 'record', on: true },
+      { id: 'bogus', on: true },
+      { id: 'record', on: false },
+      // Hand-edited: "false" is not false. Neither on nor off, so dropped.
+      { id: 'text', on: 'false' },
+      'long',
+      null,
+    ],
+  });
+  check('不认识的、重复的、坏掉的（开关不是 true/false 也算）丢掉，缺的补在后面并打开', order(s.get().modes) === 'record capture long text', order(s.get().modes));
+  check(
+    '一个能打开截图的都没开：整份不收',
+    s.cleanModes(['capture', 'long', 'record', 'text'].map((id) => ({ id, on: id === 'long' }))) === null
+  );
+
+  // Hand-edited to nothing on, or not a list at all: back to all four.
+  const allOff = ['text', 'record', 'long', 'capture'].map((id) => ({ id, on: false }));
+  fs.writeFileSync(settings.file(), JSON.stringify({ modes: allOff }), 'utf8');
+  s = fresh();
+  check('文件里一个都没开：四个都开', order(s.get().modes) === 'capture long record text', order(s.get().modes));
+  fs.writeFileSync(settings.file(), JSON.stringify({ modes: 'text' }), 'utf8');
+  s = fresh();
+  check('文件里不是列表：四个都开', order(s.get().modes) === 'capture long record text', order(s.get().modes));
+
+  // A save from the settings window, as main takes it. A stand-in registers
+  // the hotkeys: it notes which ones it was told the save touched, and says
+  // which did not register.
+  console.log('\n保存时检查快捷键');
+  fs.rmSync(settings.file(), { force: true });
+  s = fresh();
+  const told = [];
+  const registering = (failing) => (touched) => {
+    told.push(touched);
+    return failing;
+  };
+  const switched = (on) => s.get().modes.map((m) => (m.id === 'text' ? { ...m, on } : m));
+  s.set({ modes: switched(false) });
+
+  let refused = s.setChecked({ modes: switched(true) }, registering(['ocr']));
+  check(
+    '重新打开文字时它的快捷键注册不上：整次退回，文字还关着',
+    JSON.stringify(refused) === '["ocr"]' && !s.enabledModes().includes('text') && !JSON.parse(fs.readFileSync(settings.file(), 'utf8')).modes.find((m) => m.id === 'text').on,
+    JSON.stringify(refused)
+  );
+  check('先告诉注册的这次动了文字的快捷键，退回以后再照原样注册一次', JSON.stringify(told) === '[["ocr"],[]]', JSON.stringify(told));
+
+  told.length = 0;
+  refused = s.setChecked({ shortcuts: { record: 'CommandOrControl+Alt+F8' } }, registering(['record']));
+  check(
+    '改的快捷键注册不上：退回原来的组合',
+    JSON.stringify(refused) === '["record"]' && s.get().shortcuts.record === s.DEFAULTS.shortcuts.record,
+    s.get().shortcuts.record
+  );
+
+  told.length = 0;
+  refused = s.setChecked({ shortcuts: { capture: 'CommandOrControl+Alt+F8' } }, registering(['ocr']));
+  check(
+    '这次没动的快捷键注册不上，不挡这次保存',
+    JSON.stringify(refused) === '[]' && s.get().shortcuts.capture === 'CommandOrControl+Alt+F8' && JSON.stringify(told) === '[["capture"]]',
+    JSON.stringify(told)
+  );
 }
 
 function register(accelerator) {
