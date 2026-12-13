@@ -73,6 +73,10 @@ jobs:
       - name: Links in recognised text
         run: node tools/check-links.js
 
+      # Every code made must scan back to the text it was made of.
+      - name: QR codes of recognised text
+        run: node tools/check-qr.js
+
       - run: npm run dist
 
       # What the installer carries: the runtime and models unpacked, the C++

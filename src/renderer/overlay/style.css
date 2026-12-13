@@ -757,6 +757,36 @@ html:not([lang^='zh']) .rec-start {
   background: rgba(255, 255, 255, 0.2);
 }
 
+.tp-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tp-qr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tp-qr:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.tp-qr svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* Esc does the same, but not everyone knows that. */
 .tp-close {
   display: flex;
@@ -893,6 +923,74 @@ html:not([lang^='zh']) .rec-start {
   background: rgba(255, 255, 255, 0.18);
   font-size: 11.5px;
   vertical-align: 1px;
+}
+
+/* A QR code of the text, big enough for a phone to read off the screen. */
+.tp-qrview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Sized by textpanel.js, to whole device pixels per module. */
+.tp-qrcode {
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+/* The text-length cap would cut the buttons off on a short screen. */
+.textpanel.qr {
+  max-height: none;
+}
+
+.tp-qrnote {
+  margin: 8px 4px 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.tp-qrnote.warn {
+  margin: 4px 4px 0;
+  color: #ffb020;
+  font-size: 13.5px;
+}
+
+.tp-qractions {
+  display: flex;
+  gap: 8px;
+  align-self: stretch;
+  margin-top: 10px;
+}
+
+.tp-qractions button {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.tp-qractions button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.tp-qractions .tp-qrcopy {
+  flex: 1;
+  background: #1677ff;
+  color: #fff;
+}
+
+.tp-qractions .tp-qrcopy:hover {
+  background: #4096ff;
 }
 
 /* --------------------------------------------------------------------------

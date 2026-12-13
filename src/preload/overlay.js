@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const { setupI18n } = require('./i18n-bridge');
 const { findLinks } = require('../shared/links');
+const { encodeQR } = require('../shared/qr');
 const jsQR = require('jsqr');
 
 contextBridge.exposeInMainWorld('took', {
@@ -38,7 +39,8 @@ contextBridge.exposeInMainWorld('took', {
   cancel: () => ipcRenderer.send('overlay:cancel'),
 
   copy: (dataURL) => ipcRenderer.invoke('overlay:copy', dataURL),
-  save: (dataURL) => ipcRenderer.invoke('overlay:save', dataURL),
+  /** `{ kind: 'qr' }` saves a QR code under its own name, not as a screenshot. */
+  save: (dataURL, options) => ipcRenderer.invoke('overlay:save', dataURL, options || {}),
   pin: (payload) => ipcRenderer.invoke('overlay:pin', payload),
   /** `{ close: true }` ends the capture once the text is on the clipboard. */
   copyText: (text, options) => ipcRenderer.invoke('overlay:copy-text', text, options),
@@ -57,6 +59,8 @@ contextBridge.exposeInMainWorld('took', {
   recognize: (image) => ipcRenderer.invoke('overlay:ocr', image),
   /** The links in a piece of text: `[{ start, end, href }]`. */
   findLinks: (text) => findLinks(text),
+  /** A QR code of `text`: `{ size, level, modules }`, or null when it cannot hold it. */
+  encodeQR: (text) => encodeQR(text),
   /** Open a link from the recognised text; the capture ends. */
   openLink: (href) => ipcRenderer.invoke('overlay:open-link', href),
 

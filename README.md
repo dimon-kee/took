@@ -150,6 +150,17 @@ Like QR decoding, it reads the untouched pixels, so annotations do not get in th
 
 The models load in a process of their own when Text mode opens, and that process is ended after a minute unused, giving back the 200-odd MB it holds — so the first reading after a break takes a moment longer.
 
+### A QR code of the text
+
+The QR button beside the ✕ turns the text into a QR code, there in the panel, for a phone to read off the screen: what is selected, or all of it if nothing is — edits included. Below it, **Copy image** puts it on the clipboard, **Save** saves it as a PNG the way the settings save screenshots, named `QR_…`; either finishes the capture. **Back to text** returns to the text.
+
+| Key | Action |
+| --- | --- |
+| `Enter` / `Ctrl + C` | Copy the code as an image and finish |
+| `Ctrl + S` | Save the code and finish |
+
+A QR code holds at most 2,953 Latin letters or 984 Chinese characters; for more than that the panel says so — select part of the text and try again. A few lines make a code any phone reads off the screen. The more text, the denser the code: past a few hundred characters the panel says when its modules are too small to read reliably off the screen, and the copied or saved image — ten pixels a module — is the way to go. The text goes in as UTF-8, which current phones read, Chinese and emoji included.
+
 ## Screen recording
 
 Switching to Record keeps the same region selection. Once a region is set, a setup card appears in the middle of it:
@@ -241,7 +252,7 @@ src/
 ├── ocr/                 text recognition, in a process of its own
 │   ├── pipeline.js        PP-OCRv6 detection and recognition, after RapidOCR
 │   └── worker.js          the process's entry point
-├── shared/              strings, translation, links in recognised text
+├── shared/              strings, translation, links and QR codes of recognised text
 ├── preload/             contextBridge for each window
 └── renderer/
     ├── overlay/           the capture overlay (the core)
@@ -308,7 +319,8 @@ Everything under `tools/` has a matching task:
 | `check-launch.js` | `task check:launch` | Starts Took every way it gets started: by Start with Windows or after an update it stays in the tray; by hand it opens the settings — and while it already runs, the running copy opens them rather than a capture, while the new one quits without starting up (its start-up would sweep the temp folder, taking the recording the running copy holds with it). Also flips a switch in the real settings window and checks settings.json follows, with no Save button. Uses a data folder, temp folder and hotkeys of its own, so a real Took is untouched |
 | `check-ocr.js` | `task check:ocr` | Each text-recognition step — resizing, finding the boxes, decoding, joining lines — against answers taken from RapidOCR itself; then every screenshot in `.ocr-samples/` against a `.txt` of what it says, with the error rate and time (`-- -v` prints what was read). The folder is not in git, as screenshots tend to show private things: drop in any that came out wrong. Plain Node, so CI runs the steps |
 | `check-ocr-process.js` | `task check:ocr-process` | Runs recognition in its own process as Took does: started when warmed, reading a rendered line, gone once idle and back on the next request; killed while loading and while reading, timed out, and with no models, each must come back as a reason. Reports the process's memory |
-| `check-ocr-panel.js` | `task check:ocr-panel` | Works the recognised-text panel in the real overlay, recording what it asks main to do: `Enter` copies all and finishes — but not the `Enter` that picks an input method's candidate, nor `Shift + Enter`; `Ctrl + C` copies the selection; `Esc` and ✕ cancel; typing finds the links again; the Open button over a link opens it |
+| `check-ocr-panel.js` | `task check:ocr-panel` | Works the recognised-text panel in the real overlay, recording what it asks main to do: `Enter` copies all and finishes — but not the `Enter` that picks an input method's candidate, nor `Shift + Enter`; `Ctrl + C` copies the selection; `Esc` and ✕ cancel; typing finds the links again; the Open button over a link opens it. Its QR button codes the selection or all of the text, and the image `Enter` copies and `Ctrl + S` saves must scan back to it; text too long for one code is turned away |
+| `check-qr.js` | `task check:qr` | Makes QR codes of links, Chinese, emoji, a mix, text that only fits at level L and text exactly at the limit, reads each back with jsQR — the decoder behind Decode QR — and compares; one character past the limit must be refused, not cut short, and a long document refused at once. Plain Node, so CI runs it too |
 | `check-links.js` | `task check:links` | Which parts of recognised text become links — addresses with or without `http(s)://` or `www.`, e-mail, Chinese running straight into them, a full stop after — and which never may: file names, version numbers, code, `javascript:` and `file:`. Plain Node, so CI runs it too |
 | `check-ocr-package.js` | `task check:ocr-package` | After `task dist`: the runtime and models are unpacked, nothing it does not need came along, every DLL the runtime imports beyond Windows' own sits beside it — and is the copy the packaged `Took.exe` actually loads, not one from System32 — and recognition runs from inside `app.asar`. CI runs it on every build |
 | `fetch-ocr-models.js` | `npm install` | Downloads the text-recognition models into `assets/ocr/`, pinned by SHA-256, and writes out the recognition model's character list |

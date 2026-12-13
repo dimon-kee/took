@@ -240,6 +240,13 @@ app.whenReady().then(async () => {
     }));
   `);
 
+  // The QR button: a code of all the text, to copy or save.
+  await shoot(win, 'o2-text-qr', `
+    document.querySelector('.tp-text').dispatchEvent(new MouseEvent('mouseleave'));
+    getSelection().removeAllRanges();
+    q('.tp-qr');
+  `);
+
   ocrAnswer = 'fail';
   await shoot(win, 'p-text-failed', `
     mode('capture');
