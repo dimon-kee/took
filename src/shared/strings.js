@@ -165,6 +165,8 @@ const en = {
   'settings.listening': 'Press the new shortcut…',
   'settings.conflict':
     'The new shortcut for {names} is taken by another program, so the old one stays. Try a different combination.',
+  'settings.sameHotkey': 'That combination is already the shortcut for {name}. Try a different one.',
+  'settings.modeHotkeyTaken': '{modes} stays off: its shortcut is taken. Give it a different combination below first.',
   'settings.saveFailed': 'Could not save',
   'settings.listSeparator': ', ',
   'settings.dirNotWritable': 'That folder cannot be written to: {message}',
@@ -360,6 +362,8 @@ const zh = {
   'settings.saved': '已保存',
   'settings.listening': '按下新的快捷键…',
   'settings.conflict': '{names}的新快捷键被其他程序占用了，还是用原来的。换一个组合试试。',
+  'settings.sameHotkey': '这个组合已经是{name}的快捷键了，换一个试试。',
+  'settings.modeHotkeyTaken': '{modes}先不打开：它的快捷键被占用了。先在下面给它换一个组合。',
   'settings.saveFailed': '保存失败',
   'settings.listSeparator': '、',
   'settings.dirNotWritable': '这个目录写不进去：{message}',

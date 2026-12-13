@@ -13,7 +13,7 @@ const { app } = require('electron');
  */
 
 const { normalize: normalizeLanguage, DEFAULT_LANGUAGE } = require('../shared/i18n');
-const { MODES, OPENERS } = require('./modes');
+const { MODES, OPENERS, activeShortcuts } = require('./modes');
 
 const DEFAULTS = {
   // Which modes the mode bar offers, and in what order. A mode switched off is
@@ -200,13 +200,51 @@ function dialogDir() {
 }
 
 /**
+ * The hotkeys a save touches: those it gives a new combination, and those it
+ * brings back by switching their mode on — a hotkey whose mode was off was
+ * never registered, so nothing says it still works. Switching a mode off, or
+ * reordering, touches none.
+ */
+function touchedShortcuts(before, after) {
+  // A settings object without modes has them all on, as a file without them does.
+  const switchedOn = (prefs) => (prefs.modes || DEFAULTS.modes).filter((m) => m.on).map((m) => m.id);
+  const was = activeShortcuts(switchedOn(before));
+  const now = activeShortcuts(switchedOn(after));
+  return Object.keys(after.shortcuts).filter(
+    (action) => before.shortcuts[action] !== after.shortcuts[action] || (now.includes(action) && !was.includes(action))
+  );
+}
+
+/**
  * Of the hotkeys that would not register, the ones a save has to be refused
- * over: those it changed. One that was already unavailable before — taken by
+ * over: those it touched. One that was already unavailable before — taken by
  * another program in the meantime — must not stop every other setting from
  * saving.
  */
 function refusedShortcuts(conflicts, before, after) {
-  return conflicts.filter((action) => before.shortcuts[action] !== after.shortcuts[action]);
+  const touched = touchedShortcuts(before, after);
+  return conflicts.filter((action) => touched.includes(action));
+}
+
+/**
+ * Take a change from the settings window, keeping every hotkey it touches
+ * working: should one of them not register, the change is undone whole.
+ * @param register  (re)registers the hotkeys as the settings now stand, given
+ *                  the ones the change touched, and returns those that did not
+ *                  register — main's applyShortcuts
+ * @returns the hotkeys the change was refused over; none when it stands
+ */
+function setChecked(patch, register) {
+  const before = get();
+  set(patch);
+  const after = get();
+  const refused = refusedShortcuts(register(touchedShortcuts(before, after)), before, after);
+  if (refused.length) {
+    // Never leave the user with hotkeys that no longer fire.
+    set(before);
+    register([]);
+  }
+  return refused;
 }
 
 /** Can we actually write there? Used to validate before accepting a new path. */
@@ -254,7 +292,9 @@ module.exports = {
   dialogDir,
   rememberSaveDir,
   checkWritable,
+  touchedShortcuts,
   refusedShortcuts,
+  setChecked,
   file,
   firstLaunch,
 };

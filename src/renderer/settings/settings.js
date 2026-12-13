@@ -241,7 +241,7 @@ const T = (key, vars) => window.i18n.t(key, vars);
     document.querySelectorAll('[data-reset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         stopListening();
-        change(() => (current.shortcuts[btn.dataset.reset] = defaults.shortcuts[btn.dataset.reset]));
+        setHotkey(btn.dataset.reset, defaults.shortcuts[btn.dataset.reset]);
       });
     });
 
@@ -295,6 +295,21 @@ const T = (key, vars) => window.i18n.t(key, vars);
 
     const key = listening.dataset.key;
     stopListening();
+    setHotkey(key, accelerator);
+  }
+
+  /**
+   * Give a hotkey a new combination — unless another of them has it already:
+   * of two on one combination only one could ever fire. That holds for a
+   * switched-off mode's hotkey too, which counts again once the mode is on.
+   */
+  function setHotkey(key, accelerator) {
+    const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+    const owner = Object.keys(current.shortcuts).find((other) => other !== key && same(current.shortcuts[other], accelerator));
+    if (owner) {
+      showError(T('settings.sameHotkey', { name: T(LABELS[owner] || owner) }));
+      return;
+    }
     change(() => (current.shortcuts[key] = accelerator));
   }
 
@@ -400,8 +415,17 @@ const T = (key, vars) => window.i18n.t(key, vars);
     current = { ...result.settings, autoLaunch: result.autoLaunch };
     render();
     if (result.conflicts && result.conflicts.length) {
-      const names = result.conflicts.map((k) => T(LABELS[k] || k)).join(T('settings.listSeparator'));
-      showError(T('settings.conflict', { names }));
+      // A hotkey that would not register: a new combination is dropped for the
+      // old one; a mode switched back on stays off until its hotkey is changed.
+      const list = (names) => names.join(T('settings.listSeparator'));
+      const changed = result.conflicts.filter((k) => payload.shortcuts[k] !== result.settings.shortcuts[k]);
+      const reopened = result.conflicts.filter((k) => !changed.includes(k));
+      const messages = [];
+      if (changed.length) messages.push(T('settings.conflict', { names: list(changed.map((k) => T(LABELS[k] || k))) }));
+      if (reopened.length) {
+        messages.push(T('settings.modeHotkeyTaken', { modes: list(reopened.map((k) => T(MODE_NAMES[HOTKEY_MODES[k]] || k))) }));
+      }
+      showError(messages.join(' '));
       return;
     }
     showError(result.message || T('settings.saveFailed'));

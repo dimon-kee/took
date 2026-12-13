@@ -10,10 +10,10 @@
  */
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain } = require('electron');
-const { activeShortcuts, trayModes, openingMode } = require('../src/main/modes');
+const { app, BrowserWindow, globalShortcut, ipcMain } = require('electron');
+const { activeShortcuts, trayModes, openingMode, shortcutPlan, registerShortcuts } = require('../src/main/modes');
 const { DEFAULTS } = require('../src/main/settings');
-const { LANGUAGES } = require('../src/shared/i18n');
+const { LANGUAGES, createTranslator } = require('../src/shared/i18n');
 
 process.on('uncaughtException', (err) => {
   console.error(err.stack);
@@ -89,6 +89,42 @@ function rules() {
   // modes — but should it be, a capture must not open straight into Scrolling.
   const fallback = openingMode(['long', 'text', 'capture'], 'record');
   check('要的模式关了：退到第一个能单独打开的，不落在长截图', fallback === 'text', fallback);
+
+  console.log('\n保存后注册快捷键');
+  const all = ['capture', 'long', 'record', 'text'];
+  check('没动快捷键：照原来的顺序注册', same(shortcutPlan(all, []), { register: ['capture', 'record', 'ocr'], tryOut: [] }));
+  check('动了的排到最后：和别的撞了，失败的是它', same(shortcutPlan(all, ['capture']).register, ['record', 'ocr', 'capture']));
+  check(
+    '关着的模式改了快捷键：不注册，只试一下',
+    same(shortcutPlan(['capture', 'record'], ['ocr']), { register: ['capture', 'record'], tryOut: ['ocr'] })
+  );
+  check('关着的模式没改：也不试', same(shortcutPlan(['capture', 'record'], []).tryOut, []));
+
+  // The same with real hotkeys, on combinations nobody uses, so a copy of
+  // Took running in the tray is left alone.
+  const A = 'CommandOrControl+Alt+Shift+F5';
+  const B = 'CommandOrControl+Alt+Shift+F6';
+  const C = 'CommandOrControl+Alt+Shift+F7';
+  const handlers = { capture: () => {}, record: () => {}, ocr: () => {} };
+  const run = (enabled, touched, keys) => {
+    globalShortcut.unregisterAll();
+    return registerShortcuts(globalShortcut, shortcutPlan(enabled, touched), keys, handlers);
+  };
+
+  // Capture given Text's combination: before, Capture registered first and
+  // took it, and Text's hotkey quietly stopped working.
+  let failed = run(all, ['capture'], { capture: A, record: B, ocr: A });
+  check('截图改成和文字一样：失败的是截图，文字的照常', same(failed, ['capture']) && globalShortcut.isRegistered(A), JSON.stringify(failed));
+
+  failed = run(['capture', 'record'], ['ocr'], { capture: A, record: B, ocr: C });
+  check('关着的文字改了一个空着的组合：试得通，试完就放掉', same(failed, []) && !globalShortcut.isRegistered(C), JSON.stringify(failed));
+
+  failed = run(['capture', 'record'], ['ocr'], { capture: A, record: B, ocr: B });
+  check('关着的文字改成和录屏一样：试不通', same(failed, ['ocr']) && globalShortcut.isRegistered(B), JSON.stringify(failed));
+
+  failed = run(['capture', 'record'], [], { capture: A, record: B, ocr: C });
+  check('关着的文字没改：不碰它的快捷键', same(failed, []) && !globalShortcut.isRegistered(C), JSON.stringify(failed));
+  globalShortcut.unregisterAll();
 }
 
 async function overlay() {
@@ -266,8 +302,53 @@ async function settingsWindow() {
   await press('long', '.move-down');
   await settle();
   check('主进程拒收：顺序退回原样', same(await rows(), ['text', 'long', 'capture', 'record-off']), JSON.stringify(await rows()));
-  const status = await page(`document.getElementById('status').textContent`);
-  check('主进程拒收：说明原因', status === '主进程不收', status);
+  const status = () => page(`document.getElementById('status').textContent`);
+  check('主进程拒收：说明原因', (await status()) === '主进程不收', await status());
+
+  console.log('\n快捷键');
+  const tr = createTranslator('zh');
+  const hotkeys = () => saves[saves.length - 1].shortcuts;
+  // Click a hotkey field and press a combination on it.
+  const type = (key, code, mods) =>
+    page(`(() => {
+      document.getElementById('hk-${key}').click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', ${mods}, bubbles: true, cancelable: true }));
+    })()`);
+  const CTRL_SHIFT = 'ctrlKey: true, shiftKey: true';
+  const CTRL_ALT = 'ctrlKey: true, altKey: true';
+
+  // Of two hotkeys on one combination, only one could ever fire.
+  let before = saves.length;
+  await type('capture', 'KeyX', CTRL_SHIFT);
+  await settle();
+  check('截图改成文字的组合：不收，也不存', saves.length === before, `${saves.length - before} 次`);
+  check('说明和谁撞了', (await status()) === tr('settings.sameHotkey', { name: tr('settings.ocr') }), await status());
+
+  await type('ocr', 'KeyT', CTRL_ALT);
+  await settle();
+  await type('capture', 'KeyX', CTRL_SHIFT);
+  await settle();
+  check('文字换掉以后，截图拿它原来的组合：收下', hotkeys().capture === 'CommandOrControl+Shift+X' && hotkeys().ocr === 'CommandOrControl+Alt+T', JSON.stringify(hotkeys()));
+  before = saves.length;
+  await page(`document.querySelector('[data-reset="ocr"]').click()`);
+  await settle();
+  check('文字恢复默认会和截图撞上：也不收', saves.length === before && hotkeys().ocr === 'CommandOrControl+Alt+T', `${saves.length - before} 次`);
+  check('恢复默认被拦下：也说明和谁撞了', (await status()) === tr('settings.sameHotkey', { name: tr('settings.capture') }), await status());
+
+  // Main refusing because a hotkey did not register: whether it was changed
+  // or its mode was switched back on decides what the window says.
+  await press('text', 'input');
+  await settle();
+  refusal = { conflicts: ['ocr'] };
+  await press('text', 'input');
+  await settle();
+  check('重新打开文字时它的快捷键被占：文字还是关着', (await rows()).includes('text-off'), JSON.stringify(await rows()));
+  check('说明模式先不打开，要先换快捷键', (await status()) === tr('settings.modeHotkeyTaken', { modes: tr('overlay.modeText') }), await status());
+
+  refusal = { conflicts: ['record'] };
+  await type('record', 'KeyR', CTRL_ALT);
+  await settle();
+  check('改的快捷键被占：还是原来那句，沿用旧的', (await status()) === tr('settings.conflict', { names: tr('settings.record') }), await status());
 
   win.destroy();
 }

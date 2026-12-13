@@ -28,7 +28,7 @@ const clips = require('./clips');
 const mp4 = require('./mp4');
 const settings = require('./settings');
 const { cleanRecOptions, webcamStays } = require('./overlaysync');
-const { activeShortcuts, trayModes, openingMode, TRAY_SHORTCUTS } = require('./modes');
+const { trayModes, openingMode, shortcutPlan, registerShortcuts, TRAY_SHORTCUTS } = require('./modes');
 const { createSaver } = require('./saving');
 const { createOcr } = require('./ocr');
 const { safeHref } = require('../shared/links');
@@ -275,36 +275,16 @@ function shortcutFor(action) {
 }
 
 /**
- * (Re)register the global hotkeys.
+ * (Re)register the global hotkeys: those of the modes switched on. A mode
+ * switched off keeps its hotkey in the settings, unregistered.
+ * @param touched  the hotkeys a save just set or brought back; see shortcutPlan
  * @returns the actions whose accelerator was refused — almost always because
  *          another program already owns that combination.
  */
-function applyShortcuts() {
+function applyShortcuts(touched = []) {
   globalShortcut.unregisterAll();
-
-  const configured = settings.get().shortcuts;
-  const active = activeShortcuts(settings.enabledModes());
-  const conflicts = [];
-
-  Object.entries(SHORTCUT_ACTIONS).forEach(([action, handler]) => {
-    // A mode switched off keeps its hotkey in the settings, unregistered.
-    if (!active.includes(action)) return;
-    const accelerator = configured[action];
-    let ok = false;
-    try {
-      ok = globalShortcut.register(accelerator, handler);
-    } catch (err) {
-      // A malformed accelerator throws instead of returning false.
-      console.warn(`[took] 快捷键 ${accelerator} 无效:`, err.message);
-    }
-
-    if (!ok) {
-      conflicts.push(action);
-      console.warn(`[took] 无法注册快捷键 ${accelerator}，可能被其他程序占用`);
-    }
-  });
-
-  return conflicts;
+  const plan = shortcutPlan(settings.enabledModes(), touched);
+  return registerShortcuts(globalShortcut, plan, settings.get().shortcuts, SHORTCUT_ACTIONS);
 }
 
 // ---------------------------------------------------------------------------
@@ -1043,13 +1023,10 @@ ipcMain.handle('settings:save', (event, next) => {
     if (!check.ok) return { ok: false, message: t('settings.dirNotWritable', { message: check.message }), ...effective() };
   }
 
-  settings.set(next);
-  const conflicts = settings.refusedShortcuts(applyShortcuts(), previous, settings.get());
-
+  // A hotkey this save sets or brings back has to work from now on; should one
+  // not, the save is undone whole.
+  const conflicts = settings.setChecked(next, applyShortcuts);
   if (conflicts.length) {
-    // Never leave the user with hotkeys that no longer fire.
-    settings.set(previous);
-    applyShortcuts();
     refreshTrayMenu();
     return { ok: false, conflicts, ...effective() };
   }
