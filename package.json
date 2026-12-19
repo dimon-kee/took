@@ -68,6 +68,7 @@
       ]
     },
     "nsis": {
+      "guid": "a48a9231-7506-513d-bc7e-f13c8a7ade62",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": true,

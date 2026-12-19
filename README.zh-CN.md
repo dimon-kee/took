@@ -224,7 +224,7 @@ Took 平时待在系统托盘里。按下快捷键会把整个屏幕冻住,顶�
 
 配置存在 `%APPDATA%\Took\settings.json`。文件损坏或丢失会静默退回默认值,不会启动失败。目录如果后来失效了(移动硬盘拔了、文件夹被删),自动退回 `图片/Took`,截图不会因此丢掉。
 
-**更新** —— 当前版本号和「检查更新」按钮。「自动下载并安装更新」开着时(默认),Took 启动后不久和之后每六小时检查一次,在后台下载,下好了在托盘提示重启安装;不理它的话,下次退出 Took 时自动装上。关掉之后它自己不会联网:按「检查更新」才去查,有新版也要你按「下载并安装」才会下载。开发版(`task dev`)不能自己更新,会直接说明。
+**更新** —— 当前版本号和「检查更新」按钮。「自动下载并安装更新」开着时(默认),Took 启动后不久和之后每六小时检查一次,在后台下载。下好的更新等你离开电脑时自己装:十分钟没碰键盘鼠标,或者锁屏了,就静默安装,装完 Took 自己回到托盘。取景层、录屏、录屏编辑窗口或贴图开着的时候不装,免得重启把它们关掉。想马上装,就点托盘通知或者「重启并安装」。安装时选了「为使用这台电脑的任何人安装」的话,更新要管理员同意,所以不会自己装,还是等你点;开始装过一次却没装上的版本也一样。关掉之后它自己不会联网:按「检查更新」才去查,有新版也要你按「下载并安装」才会下载,按「重启并安装」或者从托盘退出 Took 时才装。开发版(`task dev`)不能自己更新,会直接说明。
 
 ## 卸载
 
@@ -301,7 +301,7 @@ src/
 
 `npm install` 会从 ModelScope 下载模型到 `assets/ocr/`,用 SHA-256 锁定版本,仓库里不放二进制文件。安装包把模型和 onnxruntime 从 asar 里解包出来 —— onnxruntime 自己打开这些文件,读不了 asar —— 还带上了 onnxruntime.dll 需要的 Visual C++ 运行库:Electron 自己用不到也不带,干净的 Windows 上又没有。它放在 onnxruntime.dll 旁边,而不是 `Took.exe` 旁边:Node 加载原生模块用的是 `LOAD_WITH_ALTERED_SEARCH_PATH`,这种方式下 Windows 只在模块自己的目录和 System32 里找它依赖的 DLL,从不看程序所在的目录。`task check:ocr-package` 检查打出来的包 —— 包括用打包出来的 `Took.exe` 实际加载一次,确认用的就是自带的那几个 —— CI 每次打包都跑。
 
-**更新来自 GitHub Releases**,用 electron-updater。electron-builder 根据 `package.json` 里的 `publish` 往安装版里写 `resources/app-update.yml`,CI 在每次发布时附上 `latest.yml`(版本、文件名、SHA-512)和安装包的 blockmap —— 所以下载下来会先校验才运行,之后的更新也只下载变了的块。`task check:update` 用一个本地的假 GitHub 把更新流程跑一遍;发布之后,`task check:update -- --live` 会下载真正的最新发布,拿它的 `latest.yml` 核对。
+**更新来自 GitHub Releases**,用 electron-updater。electron-builder 根据 `package.json` 里的 `publish` 往安装版里写 `resources/app-update.yml`,CI 在每次发布时附上 `latest.yml`(版本、文件名、SHA-512)和安装包的 blockmap —— 所以下载下来会先校验才运行,之后的更新也只下载变了的块。`task check:update` 用一个本地的假 GitHub 把更新流程跑一遍;发布之后,`task check:update -- --live` 会下载真正的最新发布,拿它的 `latest.yml` 核对。下好的更新不等 Took 退出再装:Took 整天在托盘里跑,而 Windows 关机时直接把它关掉,不发 electron-updater 靠来安装的 `quit` 事件。所以改成等 `powerMonitor` 隔一分钟两次都报告电脑闲置或锁屏、Took 里也没开着重启会丢的东西时,自己装。要不要管理员同意,读的是安装程序自己看的位置 `HKLM\Software\<GUID>`,GUID 固定在 `package.json` 里。开始装之前记下版本号,下次启动还是旧版本,就知道没装上,那个版本改成等你点。给编辑窗口暂存的录屏重启后还在,因为剪贴板可能还指着它。
 
 **卸载不留东西**。electron-builder 自带的卸载程序会删程序本身,开了 `deleteAppDataOnUninstall` 还会删 `%APPDATA%\Took` —— 但应用放在别处的东西它不管。`build/installer.nsh` 补上剩下的:更新缓存、开机自启、暂存的录屏、空的保存目录,更新时这些一概不动。`task check:install` 会真的安装、从旧版本更新、再卸载,然后确认什么都没留下;中间要动到你的东西都会先备份、再放回去。
 
@@ -331,7 +331,7 @@ src/
 | `collect-vcruntime.js` | `task dist` | 复制 onnxruntime 需要的 Visual C++ 运行库 DLL,由安装包放到 onnxruntime.dll 旁边 |
 | `check-stitch.js` | `task check:stitch` | 用答案已知的合成页面、不均匀地滚,去喂长截图的拼接逻辑,每一步的位移和最后的图都逐像素核对。纯 Node,CI 里也跑 |
 | `check-longshot.js` | `task check:longshot` | 用真的覆盖层和实时画面把长截图端到端跑一遍:一个每行像素都写着自己行号的页面在选区下滚动,拼出来的图读回来行号必须一行不断。会在屏幕上盖几秒覆盖层 |
-| `check-update.js` | `task check:update` | 用本地的假 GitHub 测更新:已是最新、发现更新、下载并校验、下载被篡改、服务器出错、自动模式、更新装好后清缓存。`-- --live` 改为下载真正的最新发布来核对 |
+| `check-update.js` | `task check:update` | 用本地的假 GitHub 测更新:已是最新、发现更新、下载并校验、下载被篡改、服务器出错、自动模式、更新装好后清缓存,还有下好的更新只在你离开电脑、Took 也没开着东西时自己装,要管理员同意的、上次没装上的都不自己装。然后看设置窗口说的是哪一种。`-- --live` 改为下载真正的最新发布来核对 |
 | `check-install.js` | `task check:install` | 真的安装、更新(`-- --from <旧安装包>`)、卸载一遍,然后确认哪里都没留下东西。要先 `task dist` 并关掉开发版;动到你的东西都会备份并放回 |
 | `check-clipboard.js` | `task check:clipboard` | 真的往剪贴板写图片、文件和文字,再从另一个进程读回来,看到的就是别的程序粘贴时拿到的东西;代码里只要还调用 Electron 44 删掉的同步剪贴板接口就报错。跑完把剪贴板原来的内容放回去 |
 | `check-latency.js` | `task check:latency` | 量从快捷键到画面可见的耗时,并确认抓到的帧不是黑的 |

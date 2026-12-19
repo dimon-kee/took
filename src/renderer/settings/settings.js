@@ -91,6 +91,8 @@ const T = (key, vars) => window.i18n.t(key, vars);
 
     els.autoLaunch.checked = current.autoLaunch;
     els.autoUpdate.checked = current.autoUpdate;
+    // A downloaded update says whether it installs itself, which this switch decides.
+    renderUpdate(update);
     renderModes();
   }
 
@@ -186,7 +188,10 @@ const T = (key, vars) => window.i18n.t(key, vars);
       latest: T('update.latest'),
       available: T('update.available', { version }),
       downloading: T('update.downloading', { version, percent: percent || 0 }),
-      ready: T('update.ready', { version }),
+      // Automatic updates install it once nobody is at the computer — unless
+      // main says this one cannot install itself (it needs an administrator,
+      // or it was tried before and did not take).
+      ready: T(current.autoUpdate && update.selfInstall ? 'update.readyAuto' : 'update.ready', { version }),
       error: T('update.error', { message }),
       unsupported: T('update.unsupported'),
     }[status];

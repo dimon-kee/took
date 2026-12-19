@@ -13,8 +13,16 @@ const SRCCOPY = 0x00cc0020;
 // Includes layered windows — menus, tooltips, anything with a drop shadow.
 const CAPTUREBLT = 0x40000000;
 
+const RRF_RT_REG_SZ = 0x00000002;
+// The 64-bit view, whatever the process: the one Took's installer writes to.
+const RRF_SUBKEY_WOW6464KEY = 0x00010000;
+// The predefined root keys, as the sign-extended handles Windows defines:
+// (HKEY)(LONG)0x80000001 and (HKEY)(LONG)0x80000002.
+const ROOT_KEYS = { HKCU: -2147483647, HKLM: -2147483646 };
+
 let DwmSetWindowAttribute = null;
 let gdi = null;
+let RegGetValueW = null;
 
 if (process.platform === 'win32') {
   let koffi = null;
@@ -62,6 +70,30 @@ if (process.platform === 'win32') {
   } catch (err) {
     console.warn('[took] GDI 不可用，截屏改用抓流:', err && err.message);
   }
+
+  // The registry through its API rather than reg.exe: no process to start and
+  // wait for, and nothing a policy against registry tools would stop.
+  try {
+    const advapi32 = koffi.load('advapi32.dll');
+    RegGetValueW = advapi32.func(
+      'int32 __stdcall RegGetValueW(intptr_t key, str16 subKey, str16 value, uint32 flags, void *type, void *data, void *size)'
+    );
+  } catch (err) {
+    console.warn('[took] advapi32 不可用，读不了注册表:', err && err.message);
+  }
+}
+
+/**
+ * Whether the registry holds a string value `name` under `key`, written as
+ * "HKLM\…" or "HKCU\…", in its 64-bit view.
+ * @returns true or false; null when the registry cannot be read here at all
+ */
+function registryHasString(key, name) {
+  const [root, ...rest] = key.split('\\');
+  if (!RegGetValueW || !(root in ROOT_KEYS)) return null;
+  // With no buffer, it only says whether the value is there, as a string.
+  const status = RegGetValueW(ROOT_KEYS[root], rest.join('\\'), name, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, null, null, null);
+  return status === 0;
 }
 
 function handleOf(win) {
@@ -153,5 +185,6 @@ function grabScreen({ x, y, width, height }) {
 module.exports = {
   disableWindowAnimations,
   grabScreen,
+  registryHasString,
   available: () => Boolean(DwmSetWindowAttribute),
 };
