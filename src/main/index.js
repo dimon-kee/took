@@ -113,7 +113,8 @@ app.on('web-contents-created', (_e, contents) => {
 /** @type {BrowserWindow[]} */ let overlayWins = [];
 /** @type {BrowserWindow|null} */ let recorderWin = null;
 /** @type {BrowserWindow|null} */ let recordBarWin = null;
-/** @type {BrowserWindow|null} */ let editorWin = null;
+/** @type {Set<BrowserWindow>} Another recording can open its editor beside one still open. */
+const editorWins = new Set();
 /** @type {BrowserWindow|null} */ let webcamWin = null;
 /** @type {BrowserWindow|null} */ let settingsWin = null;
 /** @type {Tray|null} */ let tray = null;
@@ -171,7 +172,9 @@ app.whenReady().then(() => {
   // would give it a tray icon of its own, and its sweep would delete the
   // recording the running copy is holding.
   if (!primary) return;
-  clips.sweep();
+  // Back from installing an update, the recording parked before the restart
+  // stays: the clipboard may still point at it.
+  if (!process.argv.includes('--updated')) clips.sweep();
   autoLaunch.refresh();
   setupTray();
   applyShortcuts();
@@ -189,13 +192,16 @@ app.whenReady().then(() => {
     autoUpdate: settings.get().autoUpdate,
     onChange: (state) => sendToSettings('update:state', state),
     onReady: (version) => offerRestart(version),
+    mayRestart: () => !inUse(),
   });
   if (settings.firstLaunch() && !quiet(process.argv)) openSettings();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
-  clips.clear();
+  // Restarting into an update — often unattended — keeps the parked
+  // recording, which the clipboard may still point at. Any other quit clears it.
+  if (!updater.restartingForUpdate()) clips.clear();
   ocr.stop();
 });
 
@@ -227,10 +233,32 @@ function balloon(title, content, onClick = null) {
   tray.displayBalloon({ iconType: 'info', title, content });
 }
 
-/** An update has downloaded: offer the restart, unless settings already shows it. */
+/**
+ * An update has downloaded: offer the restart, unless settings already shows
+ * it. When it also installs itself once nobody is at the computer, the notice
+ * says so.
+ */
 function offerRestart(version) {
   if (settingsWin && !settingsWin.isDestroyed() && settingsWin.isFocused()) return;
-  balloon(t('update.readyTitle', { version }), t('update.readyBody'), () => updater.install(true));
+  const body = t(updater.installsItself() ? 'update.readyAutoBody' : 'update.readyBody');
+  balloon(t('update.readyTitle', { version }), body, () => updater.install(true));
+}
+
+/**
+ * Whether restarting Took now would cut something short or lose it: a capture
+ * on screen, a recording (its bar and camera bubble too), the editor holding
+ * one, a pin. The settings window does not count: it saves each change as it
+ * is made, so closing it loses nothing.
+ */
+function inUse() {
+  const open = (win) => Boolean(win && !win.isDestroyed());
+  return (
+    capturing ||
+    overlayWins.length > 0 ||
+    pinWins.size > 0 ||
+    editorWins.size > 0 ||
+    [recorderWin, recordBarWin, webcamWin].some(open)
+  );
 }
 
 /** Quit — running a downloaded update on the way out, if one is waiting. */
@@ -862,16 +890,15 @@ ipcMain.handle('recorder:done', async (event, { buffer, mime, meta }) => {
     height: (meta && meta.height) || 0,
   };
 
-  editorWin = createEditorWindow({
+  const editor = createEditorWindow({
     url: pathToFileURL(file).href,
     mime,
     seconds: lastClip.seconds,
     width: lastClip.width,
     height: lastClip.height,
   });
-  editorWin.once('closed', () => {
-    editorWin = null;
-  });
+  editorWins.add(editor);
+  editor.once('closed', () => editorWins.delete(editor));
 
   return true;
 });
