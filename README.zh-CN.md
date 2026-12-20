@@ -238,7 +238,7 @@ Took 平时待在系统托盘里。按下快捷键会把整个屏幕冻住,顶�
 src/
 ├── main/                主进程
 │   ├── index.js           生命周期、托盘、全局快捷键、所有 IPC
-│   ├── capture.js         描述各块屏幕;PNG 兜底抓取
+│   ├── capture.js         描述各块屏幕、用 GDI 抓屏;PNG 兜底抓取
 │   ├── screens.js         desktopCapturer 源 ID 的缓存
 │   ├── settings.js        配置的读写与持久化
 │   ├── modes.js           开着的模式带来什么:快捷键、托盘菜单项、截图从哪个模式开始
@@ -281,9 +281,11 @@ src/
 
 **坐标一律用 CSS 像素记**,画布的 backing store 保持屏幕原生分辨率,靠 `ctx.setTransform(ratio, …)` 桥接。高 DPI 屏上导出的图因此是原生分辨率。
 
-**截图不走 desktopCapturer 的热路径**。`desktopCapturer.getSources` 在 Windows 上要 ~1 秒,而且和缩略图尺寸无关 —— 贵的是枚举本身,不是抓像素。所以源 ID 在启动时预解析一次并缓存(显示器变化时刷新),取景层拿到 ID 后自己从 MediaStream 里抓一帧。这样既绕开了枚举,也省掉了主进程 PNG 编码、几 MB 的 IPC 传图和渲染端解码。
+**截图不等 desktopCapturer**。`desktopCapturer.getSources` 在 Windows 上一调就把主进程卡住 1 到 3 秒,而且和缩略图多小无关 —— 贵的是枚举本身,不是抓像素。源 ID 在启动后马上解析一次,只有那几秒里按快捷键才要等它;显示器变化、或者用过一次 PNG 兜底之后就忘掉,录屏、长截图和抓流兜底开始时再各自去要。下面的 GDI 抓屏用不到它。
 
-按下快捷键到画面出现约 600ms,改之前是 1900ms。`task check:latency` 可以量,顺带校验抓到的不是黑帧。
+**冻结的画面在按下快捷键的那一刻用 GDI 抓**,赶在我们的任何窗口出现之前:主进程通过 koffi 用 `BitBlt` 复制每块屏幕,1080p 下 30 到 90ms,再把原始像素行交给一个提前载好的取景层 —— 每块屏幕藏着一个备用的,每截一张就换新的,哪一次截图都不会继承上一次的状态。从按键到把画面交出去,中间没有一个 await:全局快捷键的回调在 Node 的 callback scope 之外,await 之后的代码要等事件循环被别的事唤醒才接着跑,用电池时要半秒以上。GDI 抓的画面里也没有鼠标指针。桌面 MediaStream 的每一帧都画着指针,以前取景层从流里冻一帧,每张截图里都留着按键那一刻的指针。GDI 用不了或被拒绝时(比如在安全桌面上),取景层还是从流里抓一帧,再不行就用 desktopCapturer 的 PNG。
+
+按下快捷键到画面出现约 120ms,最早是 1900ms。`task check:hotkey` 量真的按键;`task check:latency` 量按键之后的每一步,并校验取景层画出的在 144 个采样点上和 GDI 抓的完全一致;`task check:pointer` 证明截图里没有指针。
 
 **覆盖层是透明窗口,不是黑底窗口**。Windows 会在渲染进程的画面上屏之前先刷一次窗口背景,全屏窗口上这一帧非常明显 —— `task check:flash` 量到过亮度从 31 掉到 2。没有背景刷可画,那一帧显示的就是真实桌面,和即将盖上去的截图一模一样。同时用 `DwmSetWindowAttribute` 关掉了开窗动画。
 
@@ -334,8 +336,9 @@ src/
 | `check-update.js` | `task check:update` | 用本地的假 GitHub 测更新:已是最新、发现更新、下载并校验、下载被篡改、服务器出错、自动模式、更新装好后清缓存,还有下好的更新只在你离开电脑、Took 也没开着东西时自己装,要管理员同意的、上次没装上的都不自己装。然后看设置窗口说的是哪一种。`-- --live` 改为下载真正的最新发布来核对 |
 | `check-install.js` | `task check:install` | 真的安装、更新(`-- --from <旧安装包>`)、卸载一遍,然后确认哪里都没留下东西。要先 `task dist` 并关掉开发版;动到你的东西都会备份并放回 |
 | `check-clipboard.js` | `task check:clipboard` | 真的往剪贴板写图片、文件和文字,再从另一个进程读回来,看到的就是别的程序粘贴时拿到的东西;代码里只要还调用 Electron 44 删掉的同步剪贴板接口就报错。跑完把剪贴板原来的内容放回去 |
-| `check-latency.js` | `task check:latency` | 量从快捷键到画面可见的耗时,并确认抓到的帧不是黑的 |
+| `check-latency.js` | `task check:latency` | 量按下快捷键之后的每一步:GDI 抓屏、把画面交给已经载好的取景层,以及从零建一个取景层(备用的那个提前就建好了),并校验取景层画出的在 144 个采样点上和 GDI 抓的完全一致 |
 | `check-pointer.js` | `task check:pointer` | 把指针挪到一个纯灰的窗口上,通过真的取景层冻结画面,证明截图里没有指针:指针周围既要和底色一致,也要和 GDI 抓的一致,整个窗口还要和 GDI 逐像素一致。以前的抓流做法做对照,对照里必须看得到指针,否则这次什么也证明不了。会挪几秒鼠标,跑完放回原处,期间别动鼠标、别打字 |
+| `check-hotkey.js` | `task check:hotkey` | 另起一个 Took,用自己的数据目录、临时目录和快捷键,不碰真的 Took;用真的键盘输入按它的快捷键 —— 先按一次,默认再按 5 次 —— 量取景层多久出现。`-- --trim` 每次按之前先清空这个 Took 的工作集,就像内存紧张时 Windows 对托盘里闲着的程序做的那样 |
 | `check-capture-speed.js` | `task check:capture-speed` | 拆解 desktopCapturer 慢在哪,和 MediaStream 抓帧对比。截图为什么不走 desktopCapturer 的依据 |
 | `check-flash.js` | `task check:flash` | 录下覆盖层出现的过程逐帧测亮度,把「闪一下」变成可复测的数字 |
 | `check-capture.js` | `task check:capture` | 报告每块屏幕的尺寸、缩放和实际抓取分辨率 |

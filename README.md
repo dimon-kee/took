@@ -238,7 +238,7 @@ An update is not an uninstall: it replaces the program and keeps your settings a
 src/
 ├── main/                main process
 │   ├── index.js           lifecycle, tray, global hotkeys, all IPC
-│   ├── capture.js         describes displays; PNG fallback capture
+│   ├── capture.js         describes displays and grabs them with GDI; PNG fallback
 │   ├── screens.js         cached desktopCapturer source IDs
 │   ├── settings.js        persisted preferences
 │   ├── modes.js           what the modes switched on bring: hotkeys, tray entries, the opening mode
@@ -281,9 +281,11 @@ src/
 
 **Coordinates are kept in CSS pixels** while the canvases' backing stores stay at the display's native resolution, bridged by `ctx.setTransform(ratio, …)`. That is why exports on a high-DPI screen come out native.
 
-**Screenshots avoid desktopCapturer on the hot path.** `desktopCapturer.getSources` costs about a second on Windows regardless of thumbnail size — the enumeration is expensive, not the pixels. Source IDs are resolved once at startup and cached (refreshed when the display layout changes); the overlay then grabs its own frame from a MediaStream. That skips the enumeration as well as a PNG encode in main, a multi-megabyte IPC payload and a decode in the renderer.
+**A screenshot does not wait on desktopCapturer.** `desktopCapturer.getSources` blocks main for one to three seconds on Windows, however small the thumbnail — the enumeration is expensive, not the pixels. Source IDs are resolved once just after launch, so only a press in those first seconds waits for it, and they are forgotten when the displays change or a PNG fallback runs; a recording, a scrolling screenshot or the stream fallback looks its own up again as it starts. The GDI grab below needs none.
 
-Hotkey to visible is about 600ms, down from 1900ms. `task check:latency` measures it and checks the grabbed frame is not blank.
+**The frozen frame is grabbed with GDI the moment the hotkey fires**, before any window of ours can appear: main copies each display with `BitBlt` through koffi, in 30 to 90ms at 1080p, and hands the raw rows to an overlay loaded ahead of time — one hidden spare per display, replaced after every screenshot so no session inherits anything from the last. Nothing between the press and handing over the frame awaits: a global hotkey's callback runs outside Node's callback scope, so code after an await there resumed only once something else woke the event loop, half a second and more on battery. GDI also leaves the mouse pointer out. A desktop MediaStream has the pointer drawn into every frame, and while the overlay froze one of those, every screenshot showed the pointer where it was at the press. When GDI is unavailable or refuses — on the secure desktop, for one — the overlay grabs a stream frame after all, and failing that a desktopCapturer PNG.
+
+Hotkey to visible is about 120ms, down from 1900ms at first. `task check:hotkey` times a real key press; `task check:latency` times the steps after it and checks the overlay matches the GDI frame exactly at 144 sample points; `task check:pointer` proves a screenshot leaves the pointer out.
 
 **The overlay window is transparent, not black.** Windows paints a window's background brush before the renderer's surface reaches the screen, and on a fullscreen window that frame is very visible — `task check:flash` measured luminance dropping from 31 to 2. With no brush to paint, that frame shows the real desktop, which is indistinguishable from the screenshot about to replace it. Open and close animations are disabled via `DwmSetWindowAttribute`.
 
@@ -334,8 +336,9 @@ Everything under `tools/` has a matching task:
 | `check-update.js` | `task check:update` | The updater against a local stand-in for GitHub: up to date, update found, verified download, tampered download, server down, automatic mode, clearing the cache after an update, and a downloaded update installing itself only while you are away and Took has nothing open — never one that needs an administrator or failed before. Then the settings window, saying which it will do. `-- --live` downloads the newest real release instead |
 | `check-install.js` | `task check:install` | Installs, updates (`-- --from <older installer>`) and uninstalls for real, then checks nothing is left anywhere. Needs `task dist` first and the dev app closed; backs up and restores anything of yours it touches |
 | `check-clipboard.js` | `task check:clipboard` | Copies an image, a file and text for real and reads them back from a separate process, the way a pasting app sees them; also fails on any call to the synchronous clipboard helpers Electron 44 removed. Puts your clipboard back afterwards |
-| `check-latency.js` | `task check:latency` | Times the hotkey-to-overlay path and confirms the grabbed frame is not blank |
+| `check-latency.js` | `task check:latency` | Times each step after the hotkey — the GDI grab, handing the frame to an overlay already loaded, and an overlay built from scratch, which the spare pays for ahead of time — and checks the overlay matches the GDI frame exactly at 144 sample points |
 | `check-pointer.js` | `task check:pointer` | Moves the pointer onto a plain grey window, freezes the screen through a real overlay and proves the screenshot leaves the pointer out: nothing around it may differ from the grey or from a GDI grab, and the whole window must match GDI pixel for pixel. The old stream grab runs as a control that has to show the pointer, or the run proves nothing. Moves your pointer for a few seconds and puts it back; leave the mouse and keyboard alone meanwhile |
+| `check-hotkey.js` | `task check:hotkey` | Starts a Took on a data folder, temp folder and hotkey of its own, leaving a real Took untouched; presses that hotkey as real keyboard input, once and then five more times by default; and times the overlay appearing. `-- --trim` empties that Took's working set before each press, as Windows does to an app idling in the tray once memory runs short |
 | `check-capture-speed.js` | `task check:capture-speed` | Breaks down where desktopCapturer spends its time versus a MediaStream frame grab — the evidence for not using it on the hot path |
 | `check-flash.js` | `task check:flash` | Films the overlay appearing and measures per-frame luminance, turning "it flashes" into a number |
 | `check-capture.js` | `task check:capture` | Reports each display's size, scale factor and the resolution actually captured |
