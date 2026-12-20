@@ -194,6 +194,13 @@ tasks:
     cmds:
       - cmd: npx electron tools/check-latency.js {{.CLI_ARGS | default 3}}
 
+  check:pointer:
+    desc: Freeze the screen with the pointer on a test window, and prove the screenshot leaves it out
+    cmds:
+      # 会移动你的鼠标几秒，跑完放回原处。期间别动鼠标、别打字 —— 打字会让
+      # Windows 把指针藏起来，对照组就看不到它了。
+      - cmd: npx electron tools/check-pointer.js
+
   check:hotkey:
     desc: Press the real capture hotkey and time the overlay appearing
     cmds:
@@ -263,6 +270,7 @@ tasks:
       - task: check:clipboard
       - task: check:capture
       - task: check:latency
+      - task: check:pointer
       - task: check:hotkey
       - task: check:record-start
       - task: check:media

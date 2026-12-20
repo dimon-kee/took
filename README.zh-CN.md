@@ -335,6 +335,7 @@ src/
 | `check-install.js` | `task check:install` | 真的安装、更新(`-- --from <旧安装包>`)、卸载一遍,然后确认哪里都没留下东西。要先 `task dist` 并关掉开发版;动到你的东西都会备份并放回 |
 | `check-clipboard.js` | `task check:clipboard` | 真的往剪贴板写图片、文件和文字,再从另一个进程读回来,看到的就是别的程序粘贴时拿到的东西;代码里只要还调用 Electron 44 删掉的同步剪贴板接口就报错。跑完把剪贴板原来的内容放回去 |
 | `check-latency.js` | `task check:latency` | 量从快捷键到画面可见的耗时,并确认抓到的帧不是黑的 |
+| `check-pointer.js` | `task check:pointer` | 把指针挪到一个纯灰的窗口上,通过真的取景层冻结画面,证明截图里没有指针:指针周围既要和底色一致,也要和 GDI 抓的一致,整个窗口还要和 GDI 逐像素一致。以前的抓流做法做对照,对照里必须看得到指针,否则这次什么也证明不了。会挪几秒鼠标,跑完放回原处,期间别动鼠标、别打字 |
 | `check-capture-speed.js` | `task check:capture-speed` | 拆解 desktopCapturer 慢在哪,和 MediaStream 抓帧对比。截图为什么不走 desktopCapturer 的依据 |
 | `check-flash.js` | `task check:flash` | 录下覆盖层出现的过程逐帧测亮度,把「闪一下」变成可复测的数字 |
 | `check-capture.js` | `task check:capture` | 报告每块屏幕的尺寸、缩放和实际抓取分辨率 |
